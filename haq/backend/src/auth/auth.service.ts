@@ -49,9 +49,13 @@ export class AuthService {
       throw new ForbiddenException('Akun Anda dinonaktifkan. Hubungi admin pondok.');
     }
 
-    if (user.role !== Role.SUPER_ADMIN && user.tenant?.status !== TenantStatus.AKTIF) {
-      const pesan =
-        user.tenant?.status === TenantStatus.ARCHIVED
+    if (
+      user.role !== Role.SUPER_ADMIN &&
+      (user.tenant?.status !== TenantStatus.AKTIF || user.tenant?.deletedAt)
+    ) {
+      const pesan = user.tenant?.deletedAt
+        ? 'Pondok ini berada di sampah. Hubungi Super Admin untuk memulihkan akses.'
+        : user.tenant?.status === TenantStatus.ARCHIVED
           ? 'Pondok ini telah diarsipkan. Hubungi Super Admin untuk memulihkan akses.'
           : 'Pondok belum aktif. Hubungi Super Admin untuk aktivasi.';
       throw new ForbiddenException(pesan);
@@ -144,7 +148,10 @@ export class AuthService {
     if (!user || user.status !== UserStatus.AKTIF) {
       throw new UnauthorizedException('Akun tidak aktif.');
     }
-    if (user.role !== Role.SUPER_ADMIN && user.tenant?.status !== TenantStatus.AKTIF) {
+    if (
+      user.role !== Role.SUPER_ADMIN &&
+      (user.tenant?.status !== TenantStatus.AKTIF || user.tenant?.deletedAt)
+    ) {
       throw new ForbiddenException('Akses tenant ini sudah tidak aktif.');
     }
 

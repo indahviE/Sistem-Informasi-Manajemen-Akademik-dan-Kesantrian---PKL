@@ -140,7 +140,8 @@ export class TenantsController {
   }
 
   // Semua role yang login (admin, pimpinan, ustadz, wali, santri) boleh baca
-  // branding tenant-nya sendiri. tenantId diambil dari token, bukan dari input.
+  // branding tenant-nya sendiri. tenantId diambil dari akun yang terautentikasi
+  // (JwtStrategy membacanya dari database), bukan dari input.
   @UseGuards(JwtAuthGuard)
   @Get('branding/me')
   getMyBranding(@TenantId() tenantId: string) {

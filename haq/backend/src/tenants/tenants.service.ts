@@ -97,16 +97,25 @@ export class TenantsService {
     const passwordHash = await bcrypt.hash(dto.adminPassword, 10);
 
     const result = await this.prisma.$transaction(async (tx) => {
-      const tenant = await tx.tenant.create({
-        data: {
-          kodeTenant: dto.kodeTenant,
-          namaPondok: dto.namaPondok,
-          logoUrl: dto.logoUrl,
-          alamat: dto.alamat,
-          karakteristik: dto.karakteristik,
-          status: initialStatus,
-        },
-      });
+      const tenant = await tx.tenant
+        .create({
+          data: {
+            kodeTenant: dto.kodeTenant,
+            namaPondok: dto.namaPondok,
+            logoUrl: dto.logoUrl,
+            alamat: dto.alamat,
+            karakteristik: dto.karakteristik,
+            status: initialStatus,
+          },
+        })
+        .catch((e: any) => {
+          // Pengecekan di atas lolos untuk dua pendaftar bersamaan,
+          // tapi @unique di database menolak yang kedua.
+          if (e?.code === 'P2002') {
+            throw new ConflictException('Kode tenant sudah dipakai. Pilih kode lain.');
+          }
+          throw e;
+        });
 
       const admin = await tx.user.create({
         data: {
@@ -438,6 +447,7 @@ export class TenantsService {
   }
 
   async getMyBranding(tenantId: string) {
+    if (!tenantId) throw new NotFoundException('Akun ini tidak terhubung ke pondok mana pun.');
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
       select: {
@@ -594,11 +604,16 @@ export class TenantsService {
     if (expired.length === 0) return;
 
     for (const tenant of expired) {
-      await this.prisma.$transaction(async (tx) => {
-        await tx.tahunAjaran.deleteMany({ where: { tenantId: tenant.id } });
-        await tx.user.deleteMany({ where: { tenantId: tenant.id } });
-        await tx.tenant.delete({ where: { id: tenant.id } });
-      });
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          await tx.tahunAjaran.deleteMany({ where: { tenantId: tenant.id } });
+          await tx.user.deleteMany({ where: { tenantId: tenant.id } });
+          await tx.tenant.delete({ where: { id: tenant.id } });
+        });
+      } catch (e) {
+        console.error(`Auto-purge gagal untuk tenant ${tenant.kodeTenant}:`, e);
+        continue; // lanjut ke tenant berikutnya
+      }
 
       await this.audit.log({
         action: 'TENANT_AUTO_PURGE',
@@ -628,6 +643,7 @@ export class TenantsService {
     const expired = await this.prisma.tenant.findMany({
       where: {
         status: TenantStatus.PENDING,
+        deletedAt: null,
         tanggalDaftar: { lt: batasWaktu },
       },
     });
