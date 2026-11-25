@@ -38,6 +38,8 @@ export class SignupTenantDto {
 
   @IsString()
   @IsNotEmpty({ message: 'Kode tenant wajib diisi' })
+  @MinLength(3, { message: 'Kode tenant minimal 3 karakter' })
+  @MaxLength(30, { message: 'Kode tenant maksimal 30 karakter' })
   @Matches(/^[a-z0-9-]+$/, {
     message: 'Kode tenant hanya boleh huruf kecil, angka, dan tanda strip (-)',
   })

@@ -7,7 +7,7 @@ import {
 import { Cron, CronExpression } from '@nestjs/schedule';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
-import { Role, TenantStatus } from '@prisma/client';
+import { Prisma, Role, TenantStatus } from '@prisma/client';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { BerkasDto, SignupTenantDto, UpdateBrandingDto } from './dto/tenant.dto';
 import { AuditKategori, AuditTingkat, JenisNotifikasi } from '@prisma/client';
@@ -64,7 +64,7 @@ export class TenantsService {
   ) {}
 
   async isSlugAvailable(kodeTenant: string): Promise<boolean> {
-    if (!kodeTenant?.trim()) return false;
+    if (!/^[a-z0-9-]{3,30}$/.test(kodeTenant?.trim() ?? '')) return false;
     const existing = await this.prisma.tenant.findUnique({
       where: { kodeTenant: kodeTenant.trim() },
     });
@@ -562,6 +562,64 @@ export class TenantsService {
     }));
   }
 
+  /**
+   * Hapus SEMUA data satu pondok dalam satu transaksi. Urutan penting: relasi
+   * wajib ke tenant memakai Restrict (default Prisma), jadi tabel anak harus
+   * dihapus sebelum induknya. Log audit sengaja TIDAK dihapus (jejak audit).
+   * Kalau menambah model baru yang punya tenantId, tambahkan juga di sini.
+   */
+  private async hapusSemuaDataTenant(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+  ): Promise<void> {
+    const where = { where: { tenantId } };
+
+    // 1. Data turunan santri, akademik, dan pengajaran
+    await tx.nilaiUjian.deleteMany(where);
+    await tx.remedial.deleteMany(where);
+    await tx.rapor.deleteMany(where);
+    await tx.kelulusan.deleteMany(where);
+    await tx.konseling.deleteMany(where);
+    await tx.pembinaanKarakter.deleteMany(where);
+    await tx.pembinaanIbadah.deleteMany(where);
+    await tx.keadaanDarurat.deleteMany(where);
+    await tx.rekamMedis.deleteMany(where);
+    await tx.absensi.deleteMany(where);
+    await tx.nilai.deleteMany(where);
+    await tx.capaianTahfidz.deleteMany(where);
+    await tx.pelanggaran.deleteMany(where);
+    await tx.perizinan.deleteMany(where);
+    await tx.kesehatanLog.deleteMany(where);
+    await tx.kunjunganWali.deleteMany(where);
+    await tx.jurnalMengajar.deleteMany(where);
+    await tx.ustadzMengajar.deleteMany(where);
+    await tx.ujian.deleteMany(where);
+
+    // 2. PPDB
+    await tx.placementTest.deleteMany(where);
+    await tx.pendaftaran.deleteMany(where);
+
+    // 3. Entitas induk
+    await tx.santri.deleteMany(where);
+    await tx.waliSantri.deleteMany(where);
+    await tx.kelas.deleteMany(where);
+    await tx.ustadz.deleteMany(where);
+    await tx.silabus.deleteMany(where);
+    await tx.rpp.deleteMany(where);
+    await tx.mataPelajaran.deleteMany(where);
+    await tx.kurikulum.deleteMany(where);
+    await tx.tahunAjaran.deleteMany(where);
+    await tx.tataTertib.deleteMany(where);
+
+    // 4. Langganan, notifikasi, berkas, pengguna, lalu tenant itu sendiri
+    await tx.invoice.deleteMany(where);
+    await tx.subscription.deleteMany(where);
+    await tx.notifikasi.deleteMany(where);
+    await tx.tenantBerkas.deleteMany(where);
+    await tx.user.deleteMany(where); // harus sebelum tenant, supaya tidak jadi user tanpa tenant
+    await tx.tenant.delete({ where: { id: tenantId } });
+  }
+
   async hapusPermanen(tenantId: string, actor?: RequestUser, ip?: string) {
     const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
     if (!tenant) throw new NotFoundException('Tenant tidak ditemukan.');
@@ -569,10 +627,8 @@ export class TenantsService {
       throw new BadRequestException('Pindahkan tenant ke sampah terlebih dahulu sebelum menghapus permanen.');
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.tahunAjaran.deleteMany({ where: { tenantId } });
-      await tx.user.deleteMany({ where: { tenantId } });
-      await tx.tenant.delete({ where: { id: tenantId } });
+    await this.prisma.$transaction((tx) => this.hapusSemuaDataTenant(tx, tenantId), {
+      timeout: 60_000, // default 5 detik, kurang untuk pondok yang datanya banyak
     });
 
     await this.audit.log({
@@ -605,10 +661,8 @@ export class TenantsService {
 
     for (const tenant of expired) {
       try {
-        await this.prisma.$transaction(async (tx) => {
-          await tx.tahunAjaran.deleteMany({ where: { tenantId: tenant.id } });
-          await tx.user.deleteMany({ where: { tenantId: tenant.id } });
-          await tx.tenant.delete({ where: { id: tenant.id } });
+        await this.prisma.$transaction((tx) => this.hapusSemuaDataTenant(tx, tenant.id), {
+          timeout: 60_000,
         });
       } catch (e) {
         console.error(`Auto-purge gagal untuk tenant ${tenant.kodeTenant}:`, e);
