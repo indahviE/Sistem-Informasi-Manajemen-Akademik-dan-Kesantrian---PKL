@@ -73,6 +73,20 @@ function periodeDariTanggal(d: Date): string {
   return d.getUTCMonth() >= 6 ? `${y}/${y + 1} - Ganjil` : `${y - 1}/${y} - Genap`;
 }
 
+
+/**
+ * Baca string tanggal dari klien sebagai waktu WIB bila tidak ada penanda zona.
+ * Aplikasi mobile lama mengirim jam lokal tanpa "Z" (mis. 2026-11-30T15:30:00.000),
+ * sedangkan server berjalan di UTC sehingga jam bergeser 7 jam.
+ * String yang sudah memuat "Z" atau offset (+07:00) dipakai apa adanya.
+ */
+function parseWaktuWib(v: string): Date {
+  const s = v.trim();
+  if (/(Z|[+-]\d{2}:?\d{2})$/i.test(s)) return new Date(s);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return new Date(`${s}T00:00:00+07:00`);
+  return new Date(`${s.replace(/\.\d+$/, '')}+07:00`);
+}
+
 @Injectable()
 export class PenilaianService {
   constructor(private prisma: PrismaService) {}
@@ -1119,8 +1133,8 @@ return this.prisma.remedial.create({
       nilaiAwal: nilaiUtama.nilai,
       nilaiRemedial: nilaiRem,
       nilaiAkhir,
-      jadwal: jadwal ? new Date(jadwal) : undefined,
-      tenggat: tenggat ? new Date(tenggat) : undefined,
+      jadwal: jadwal ? parseWaktuWib(jadwal) : undefined,
+      tenggat: tenggat ? parseWaktuWib(tenggat) : undefined,
       ruang,
     };
 
