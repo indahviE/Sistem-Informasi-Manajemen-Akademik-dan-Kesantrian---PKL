@@ -75,7 +75,7 @@ export class AuthService {
     // Login Super Admin selalu dicatat (akses ROOT). Login user biasa tidak,
     // supaya log tidak dibanjiri.
     if (user.role === Role.SUPER_ADMIN) {
-      await this.audit.log({
+      void this.audit.log({
         action: 'LOGIN_SUPER_ADMIN',
         entity: 'auth',
         kategori: AuditKategori.KEAMANAN,

@@ -341,7 +341,7 @@ class _PpdbFormScreenState extends State<PpdbFormScreen> {
 
   void _goBack() {
     FocusScope.of(context).unfocus();
-    if (_step == 0) {
+    if (_submitted || _step == 0) {
       Navigator.of(context).maybePop();
     } else {
       setState(() {
@@ -444,7 +444,7 @@ class _PpdbFormScreenState extends State<PpdbFormScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _Hero(
-                        onBack: _goBack,
+                        onBack: _loading ? null : _goBack,
                         namaPondok: _kodeValid ? _tenantInfo?.namaPondok : null,
                       ),
                       Padding(
@@ -1027,7 +1027,7 @@ class _ArabesquePatternPainter extends CustomPainter {
 class _Hero extends StatelessWidget {
   const _Hero({required this.onBack, this.namaPondok});
 
-  final VoidCallback onBack;
+  final VoidCallback? onBack;
   final String? namaPondok;
 
   @override
