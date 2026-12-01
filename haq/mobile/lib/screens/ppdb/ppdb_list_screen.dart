@@ -1643,6 +1643,7 @@ class _PendaftarDetailState extends State<_PendaftarDetail> {
                 icon: Icons.badge_outlined,
                 children: [
                   _infoRow(Icons.wc, 'Jenis Kelamin', jk),
+                  _infoRow(Icons.badge_outlined, 'NISN', _p['nisn'] as String? ?? ''),
                   _infoRow(Icons.cake_outlined, 'Tgl Lahir',
                       (_p['tanggalLahir'] as String? ?? '').split('T').first),
                   _infoRow(Icons.school_outlined, 'Asal Sekolah',
@@ -1658,6 +1659,8 @@ class _PendaftarDetailState extends State<_PendaftarDetail> {
                 title: 'Kontak Wali',
                 icon: Icons.contact_phone_outlined,
                 children: [
+                  _infoRow(Icons.person_outline, 'Nama Wali',
+                      _p['namaWali'] as String? ?? ''),
                   _infoRow(Icons.phone_outlined, 'No. HP', _p['noHp'] as String? ?? ''),
                   _infoRow(Icons.mail_outline, 'Email', _p['email'] as String? ?? ''),
                   _infoRow(Icons.home_outlined, 'Alamat', _p['alamat'] as String? ?? ''),

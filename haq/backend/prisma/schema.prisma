@@ -645,8 +645,10 @@ model Pendaftaran {
   tenantId         String
   nama             String
   jenisKelamin     String
+  nisn             String?
   tanggalLahir     DateTime?
   asalSekolah      String?
+  namaWali         String?
   noHp             String?
   email            String?
   alamat           String?
