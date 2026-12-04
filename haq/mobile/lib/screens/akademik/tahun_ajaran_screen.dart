@@ -210,7 +210,7 @@ class _TahunAjaranScreenState extends State<TahunAjaranScreen> {
       builder: (ctx) => _KonfirmasiDialog(
         title: 'Aktifkan $nama?',
         message:
-            'Nilai yang diinput setelah ini akan tercatat di $nama. Tahun ajaran yang sekarang aktif akan dinonaktifkan, dan layar Riwayat nilai hanya menampilkan $nama. Nilai tahun lain tetap tersimpan.',
+            '$nama akan jadi tahun ajaran aktif (default saat input nilai, kelas, dan kurikulum). Di layar Nilai, tahun tujuan bisa dipilih langsung. Nilai tahun lain tetap tersimpan dan bisa dilihat lewat Riwayat → Semua tahun.',
         okLabel: 'Ya, aktifkan',
       ),
     );
@@ -221,7 +221,7 @@ class _TahunAjaranScreenState extends State<TahunAjaranScreen> {
           .api
           .post('${ApiUrl.tahunAjaran}/${item['id']}/aktif', <String, dynamic>{});
       if (!mounted) return;
-      _toast('$nama sekarang aktif', subtitle: 'Nilai baru otomatis tercatat di tahun ini');
+      _toast('$nama sekarang aktif', subtitle: 'Tahun ini jadi default input nilai');
       await _load(spinner: false);
     } on ApiException catch (e) {
       if (mounted) _toast(e.message, error: true);
@@ -397,7 +397,7 @@ class _TahunAjaranScreenState extends State<TahunAjaranScreen> {
                     style: sty(13, FontWeight.w800, SC.errorText)),
                 const SizedBox(height: 3),
                 Text(
-                  '$kondisi Menurut tanggal hari ini, yang berjalan seharusnya $seharusnya. $saran Selama belum diganti, nilai baru tetap tercatat di tahun lama.',
+                  '$kondisi Menurut tanggal hari ini, yang berjalan seharusnya $seharusnya. $saran Selama belum diganti, tahun lama tetap jadi default input nilai.',
                   style: sty(12, FontWeight.w500, SC.errorText.withOpacity(0.85), h: 1.4),
                 ),
               ],
@@ -423,7 +423,7 @@ class _TahunAjaranScreenState extends State<TahunAjaranScreen> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Hanya satu tahun ajaran yang aktif. Nilai baru otomatis tercatat di tahun yang aktif, dan layar Riwayat nilai menampilkannya. Ganti tiap awal tahun ajaran (sekitar Juli).',
+              'Hanya satu tahun ajaran yang aktif sebagai default. Di layar Nilai, tahun tujuan bisa dipilih langsung; Riwayat bisa menampilkan tahun terpilih atau semua tahun. Aktifkan tahun baru tiap awal tahun ajaran (sekitar Juli).',
               style: sty(12, FontWeight.w500, SC.goldDark, h: 1.4),
             ),
           ),

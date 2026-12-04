@@ -61,6 +61,8 @@ class _NilaiScreenState extends State<NilaiScreen> {
   List<Map<String, dynamic>> _kelas = [];
   List<Map<String, dynamic>> _mapel = [];
   List<Map<String, dynamic>> _santris = [];
+  List<Map<String, dynamic>> _tahunAjaran = [];
+  String? _tahunAjaranId;
 
   /// Penugasan ustadz yang login: [{kelasId, mapelId}, ...].
   /// null = tidak dibatasi (admin/pimpinan), tampil semua mapel.
@@ -100,6 +102,7 @@ class _NilaiScreenState extends State<NilaiScreen> {
   final Map<String, String> _catatan = {}; // santriId -> catatan lisan
 
   List<dynamic> _riwayat = [];
+  bool _riwayatSemua = false; // Riwayat: semua tahun atau tahun terpilih
   int _tab = 0; // 0 = input, 1 = list, 2 = riwayat
   String? _editTanggal; // null = input baru; terisi = sedang mengubah sesi tanggal itu
   bool _sortAz = true;
@@ -132,7 +135,9 @@ class _NilaiScreenState extends State<NilaiScreen> {
     final hariIni = _iso(DateTime.now());
     return [
       for (final r in _riwayat)
-        if (_tgl10((r as Map)['tanggal']) == hariIni && _cocokSkill(r))
+        if (_tgl10((r as Map)['tanggal']) == hariIni &&
+            _cocokSkill(r) &&
+            (_tahunAjaranId == null || r['tahunAjaranId'] == _tahunAjaranId))
           Map<String, dynamic>.from(r),
     ];
   }
@@ -185,6 +190,11 @@ class _NilaiScreenState extends State<NilaiScreen> {
     } catch (_) {
       err ??= 'Gagal memuat daftar mapel.';
     }
+    try {
+      _tahunAjaran = _asList(await api.get(ApiUrl.tahunAjaran));
+    } catch (_) {
+      err ??= 'Gagal memuat daftar tahun ajaran.';
+    }
 
     // Mapel yang dipegang per kelas (khusus ustadz).
     if (isUstadz) {
@@ -201,6 +211,10 @@ class _NilaiScreenState extends State<NilaiScreen> {
       _error = err;
       if (_readOnly) _tab = 1;
       if (_kelas.isNotEmpty) _kelasId = _kelas.first['id'] as String;
+      if (_tahunAjaran.isNotEmpty) {
+        final aktif = _tahunAjaran.where((t) => t['aktif'] == true).toList();
+        _tahunAjaranId = (aktif.isNotEmpty ? aktif.first : _tahunAjaran.first)['id'] as String;
+      }
       _mapelId = null;
       _selaraskanMapel();
       if (_tugas == null && _mapelId == null && _mapel.isNotEmpty) {
@@ -265,6 +279,8 @@ class _NilaiScreenState extends State<NilaiScreen> {
       final res = await api.get(ApiUrl.nilai, query: {
         if (_mapelId != null) 'mapelId': _mapelId!,
         'jenis': _jenis,
+        if (_riwayatSemua) 'tahunAjaranId': 'semua'
+        else if (_tahunAjaranId != null) 'tahunAjaranId': _tahunAjaranId!,
       });
       if (!mounted || seq != _seqRiwayat) return;
       final ids = _santris.map((e) => e['id']).toSet();
@@ -371,6 +387,7 @@ class _NilaiScreenState extends State<NilaiScreen> {
       await api.post('${ApiUrl.nilai}/bulk', {
         'mapelId': _mapelId,
         'jenis': _jenis,
+        if (_tahunAjaranId != null) 'tahunAjaranId': _tahunAjaranId!,
         if (_pakaiSkill) 'skill': _skill,
         'tanggal': tanggal,
         'items': items,
@@ -406,11 +423,15 @@ class _NilaiScreenState extends State<NilaiScreen> {
     if (rows.isEmpty) return;
     final first = rows.first;
     final sk = (first['skill'] ?? '').toString();
+    final taId = (first['tahunAjaranId'] ?? '').toString();
     setState(() {
       for (final c in _ctrl.values) {
         c.clear();
       }
       _catatan.clear();
+      if (taId.isNotEmpty && _tahunAjaran.any((t) => t['id'] == taId)) {
+        _tahunAjaranId = taId;
+      }
       _editTanggal = _tgl10(first['tanggal']);
       if (_kSkill.any((e) => e.key == sk)) _skill = sk;
       for (final r in rows) {
@@ -825,6 +846,23 @@ class _NilaiScreenState extends State<NilaiScreen> {
     return _card(
       child: Column(
         children: [
+          _pickerRow(
+            icon: Icons.calendar_month_outlined,
+            label: 'TAHUN AJARAN',
+            value: _nameOf(_tahunAjaran, _tahunAjaranId, 'nama'),
+            onTap: _tahunAjaran.isEmpty
+                ? null
+                : () => _showPicker(
+                      title: 'Pilih Tahun Ajaran',
+                      items: [for (final t in _tahunAjaran) MapEntry(t['id'] as String, '${t['nama']}')],
+                      selectedId: _tahunAjaranId,
+                      onSelect: (v) {
+                        setState(() => _tahunAjaranId = v);
+                        _paramBerubah();
+                      },
+                    ),
+          ),
+          _divider(),
           _pickerRow(
             icon: Icons.groups_2_outlined,
             label: 'KELAS',
@@ -1530,6 +1568,20 @@ class _NilaiScreenState extends State<NilaiScreen> {
           ],
           onSelected: (v) => setState(() => _terbaru = v),
         ),
+        const SizedBox(height: 8),
+        _filterPill<bool>(
+          label: _riwayatSemua ? 'Riwayat: Semua tahun' : 'Riwayat: Tahun terpilih',
+          icon: Icons.date_range_outlined,
+          value: _riwayatSemua,
+          options: const [
+            MapEntry(false, 'Tahun terpilih'),
+            MapEntry(true, 'Semua tahun'),
+          ],
+          onSelected: (v) {
+            setState(() => _riwayatSemua = v);
+            _loadRiwayat();
+          },
+        ),
       ],
     );
   }
@@ -1540,7 +1592,7 @@ class _NilaiScreenState extends State<NilaiScreen> {
     for (final r in _riwayat) {
       final m = Map<String, dynamic>.from(r as Map);
       final tgl = _tgl10(m['tanggal']);
-      final key = '$tgl|${m['mapelId']}|${m['jenis']}|${m['skill'] ?? ''}';
+      final key = '$tgl|${m['mapelId']}|${m['jenis']}|${m['skill'] ?? ''}|${m['tahunAjaranId'] ?? ''}';
       groups.putIfAbsent(key, () => []).add(m);
     }
     final totalSesi = groups.length; // sebelum pencarian
@@ -1582,6 +1634,7 @@ class _NilaiScreenState extends State<NilaiScreen> {
     final vals = [for (final r in rows) ((r['nilai'] as num?) ?? 0).toDouble()];
     final avg = vals.reduce((a, b) => a + b) / vals.length;
     final mapel = (first['mapel'] as Map?)?['namaMapel'] ?? '';
+    final ta = _nameOf(_tahunAjaran, first['tahunAjaranId']?.toString(), 'nama');
 
     return _card(
       padding: EdgeInsets.zero,
@@ -1607,7 +1660,7 @@ class _NilaiScreenState extends State<NilaiScreen> {
                     Text('$mapel • ${_jenisLabelOf(first)}',
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: sty(14, FontWeight.w800, SC.ink)),
                     const SizedBox(height: 2),
-                    Text('${_fmtTgl(_tgl10(first['tanggal']))} • ${rows.length} santri • rata-rata ${_fmt(avg)}',
+                    Text('${_fmtTgl(_tgl10(first['tanggal']))} • ${rows.length} santri • rata-rata ${_fmt(avg)}${ta == '-' ? '' : ' • $ta'}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: sty(11.5, FontWeight.w500, SC.inkSecondary)),

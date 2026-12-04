@@ -13,6 +13,24 @@ import {
 export class KurikulumService {
   constructor(private prisma: PrismaService) {}
 
+  /** Tahun ajaran kurikulum: pilihan user (harus milik tenant) atau yang aktif. */
+  private async resolveTahunAjaranId(tenantId: string, supplied?: string | null) {
+    if (supplied) {
+      const ta = await this.prisma.tahunAjaran.findFirst({
+        where: { id: supplied, tenantId },
+        select: { id: true },
+      });
+      if (!ta) throw new NotFoundException('Tahun ajaran tidak ditemukan.');
+      return ta.id;
+    }
+    const aktif = await this.prisma.tahunAjaran.findFirst({
+      where: { tenantId, aktif: true },
+      select: { id: true },
+      orderBy: { nama: 'desc' },
+    });
+    return aktif?.id ?? null;
+  }
+
   // ===== Kurikulum =====
   async findAllKurikulum(tenantId: string) {
     return this.prisma.kurikulum.findMany({
@@ -26,8 +44,9 @@ export class KurikulumService {
   }
 
   async createKurikulum(tenantId: string, dto: CreateKurikulumDto) {
+    const tahunAjaranId = await this.resolveTahunAjaranId(tenantId, dto.tahunAjaranId);
     return this.prisma.kurikulum.create({
-      data: { tenantId, ...dto },
+      data: { tenantId, ...dto, tahunAjaranId },
       include: { tahunAjaran: true },
     });
   }
@@ -35,6 +54,9 @@ export class KurikulumService {
   async updateKurikulum(tenantId: string, id: string, dto: UpdateKurikulumDto) {
     const exist = await this.prisma.kurikulum.findFirst({ where: { id, tenantId } });
     if (!exist) throw new NotFoundException('Kurikulum tidak ditemukan.');
+    if (dto.tahunAjaranId) {
+      dto.tahunAjaranId = await this.resolveTahunAjaranId(tenantId, dto.tahunAjaranId);
+    }
     return this.prisma.kurikulum.update({ where: { id }, data: dto });
   }
 

@@ -87,6 +87,10 @@ export class CreateNilaiDto {
   @IsEnum(JenisNilai, { message: 'Jenis nilai tidak valid' })
   jenis: JenisNilai;
 
+  @IsOptional()
+  @IsString()
+  tahunAjaranId?: string;
+
   @IsNumber({}, { message: 'Nilai harus angka' })
   @Min(0)
   @Max(100)
@@ -129,6 +133,10 @@ export class BulkNilaiDto {
   @IsNotEmpty()
   mapelId: string;
 
+  @IsOptional()
+  @IsString()
+  tahunAjaranId?: string;
+
   @IsEnum(JenisNilai, { message: 'Jenis nilai tidak valid' })
   jenis: JenisNilai;
 
@@ -138,7 +146,8 @@ export class BulkNilaiDto {
   @MaxLength(30, { message: 'Skill maksimal 30 karakter' })
   skill?: string;
 
-  // Dikirim aplikasi tapi diabaikan: server memakai tanggal hari ini (WIB).
+  // Kalau dikirim, dipakai untuk menimpa nilai sesi pada tanggal itu.
+  // Kalau kosong, server memakai tanggal hari ini (WIB).
   @IsOptional()
   @IsDateString({}, { message: 'Tanggal tidak valid' })
   tanggal?: string;

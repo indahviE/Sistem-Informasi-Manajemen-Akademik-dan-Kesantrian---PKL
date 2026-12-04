@@ -99,19 +99,27 @@ export class MasterDataService {
     if (!ustadz) throw new NotFoundException('Ustadz untuk wali kelas tidak ditemukan.');
   }
 
+  /** Tahun ajaran kelas: pilihan user (harus milik tenant) atau yang aktif. */
+  private async resolveTahunAjaranId(tenantId: string, supplied?: string | null) {
+    if (supplied) {
+      const ta = await this.prisma.tahunAjaran.findFirst({
+        where: { id: supplied, tenantId },
+        select: { id: true },
+      });
+      if (!ta) throw new NotFoundException('Tahun ajaran tidak ditemukan.');
+      return ta.id;
+    }
+    const aktif = await this.prisma.tahunAjaran.findFirst({
+      where: { tenantId, aktif: true },
+      select: { id: true },
+      orderBy: { nama: 'desc' },
+    });
+    return aktif?.id ?? null;
+  }
+
   async createKelas(tenantId: string, dto: CreateKelasDto) {
     await this.cekWaliKelas(tenantId, dto.waliKelasId);
-
-    // Kalau tahun ajaran tidak dikirim, pakai tahun ajaran aktif tenant ini.
-    let tahunAjaranId = (dto as any).tahunAjaranId ?? null;
-    if (!tahunAjaranId) {
-      const aktif = await this.prisma.tahunAjaran.findFirst({
-        where: { tenantId, aktif: true },
-        select: { id: true },
-        orderBy: { nama: 'desc' },
-      });
-      tahunAjaranId = aktif?.id ?? null;
-    }
+    const tahunAjaranId = await this.resolveTahunAjaranId(tenantId, dto.tahunAjaranId);
 
     return this.prisma.kelas.create({
       data: { tenantId, ...dto, tahunAjaranId },
@@ -122,6 +130,9 @@ export class MasterDataService {
     const found = await this.prisma.kelas.findFirst({ where: { id, tenantId } });
     if (!found) throw new NotFoundException('Kelas tidak ditemukan.');
     await this.cekWaliKelas(tenantId, dto.waliKelasId);
+    if (dto.tahunAjaranId) {
+      dto.tahunAjaranId = await this.resolveTahunAjaranId(tenantId, dto.tahunAjaranId);
+    }
     return this.prisma.kelas.update({ where: { id }, data: dto });
   }
 

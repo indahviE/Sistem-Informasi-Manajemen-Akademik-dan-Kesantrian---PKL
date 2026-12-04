@@ -431,7 +431,7 @@ model Nilai {
   mapel       MataPelajaran @relation(fields: [mapelId], references: [id])
   tahunAjaran TahunAjaran?  @relation(fields: [tahunAjaranId], references: [id])    // BARU
 
-  @@unique([santriId, mapelId, jenis, skill, tanggal])
+  @@unique([santriId, mapelId, jenis, skill, tanggal, tahunAjaranId])
   @@index([tenantId, santriId, mapelId])
   @@index([tenantId, tahunAjaranId])                                                 // BARU
   @@index([tenantId, tanggal])                                                       // BARU: urutan daftar nilai

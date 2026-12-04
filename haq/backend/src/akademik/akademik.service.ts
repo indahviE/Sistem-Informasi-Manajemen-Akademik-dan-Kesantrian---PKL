@@ -269,22 +269,39 @@ export class AkademikService {
     return ta?.id ?? null;
   }
 
+  /** Tahun ajaran tujuan input: pilihan user (harus milik tenant) atau yang aktif. */
+  private async resolveTahunAjaranId(tenantId: string, supplied?: string): Promise<string> {
+    if (supplied) {
+      const ta = await this.prisma.tahunAjaran.findFirst({
+        where: { id: supplied, tenantId },
+        select: { id: true },
+      });
+      if (!ta) throw new NotFoundException('Tahun ajaran tidak ditemukan di pondok ini.');
+      return ta.id;
+    }
+    const aktif = await this.tahunAjaranAktifId(tenantId);
+    if (!aktif) throw new BadRequestException('Tahun ajaran aktif belum diatur.');
+    return aktif;
+  }
+
   // DIUBAH: dari create() menjadi upsert(), supaya nilai yang sama di hari yang
-  // sama tidak lagi error karena unique constraint (santri + mapel + jenis + tanggal).
+  // sama tidak lagi error karena unique constraint (santri + mapel + jenis + tanggal + tahun).
   async createNilai(tenantId: string, dto: CreateNilaiDto, user: RequestUser) {
     await this.assertSantriInTenant(tenantId, dto.santriId);
     await this.assertUstadzMengajar(tenantId, user, dto.mapelId, [dto.santriId]);
     const tanggal = new Date(String(dto.tanggal).slice(0, 10)); // tanggal saja, tanpa jam
+    if (Number.isNaN(tanggal.getTime())) throw new BadRequestException('Tanggal tidak valid.');
     const skill = this.normalSkill(dto.jenis, dto.skill);
-    const tahunAjaranId = await this.tahunAjaranAktifId(tenantId);
+    const tahunAjaranId = await this.resolveTahunAjaranId(tenantId, dto.tahunAjaranId);
     return this.prisma.nilai.upsert({
       where: {
-        santriId_mapelId_jenis_skill_tanggal: {
+        santriId_mapelId_jenis_skill_tanggal_tahunAjaranId: {
           santriId: dto.santriId,
           mapelId: dto.mapelId,
           jenis: dto.jenis,
           skill,
           tanggal,
+          tahunAjaranId,
         },
       },
       create: {
@@ -303,7 +320,6 @@ export class AkademikService {
         nilai: dto.nilai,
         keterangan: dto.keterangan,
         inputOleh: user.userId,
-        tahunAjaranId,
       },
     });
   }
@@ -338,7 +354,7 @@ export class AkademikService {
   }
 
   // BARU: simpan banyak nilai sekaligus. Satu transaksi, upsert per santri.
-  // Tanggal selalu hari ini menurut WIB (ditentukan server, bukan dari HP).
+  // Tanggal sesi diambil dari kiriman; kalau kosong memakai hari ini menurut WIB.
   async bulkNilai(tenantId: string, dto: BulkNilaiDto, user: RequestUser) {
     const mapel = await this.prisma.mataPelajaran.findFirst({
       where: { id: dto.mapelId, tenantId },
@@ -357,9 +373,15 @@ export class AkademikService {
     }
     await this.assertUstadzMengajar(tenantId, user, dto.mapelId, ids);
 
-    const tanggal = this.tanggalHariIniWib();
+    const tanggal = dto.tanggal
+      ? new Date(String(dto.tanggal).slice(0, 10))
+      : this.tanggalHariIniWib();
+    if (Number.isNaN(tanggal.getTime())) throw new BadRequestException('Tanggal tidak valid.');
+    if (tanggal > this.tanggalHariIniWib()) {
+      throw new BadRequestException('Tanggal tidak boleh di masa depan.');
+    }
     const skill = this.normalSkill(dto.jenis, dto.skill);
-    const tahunAjaranId = await this.tahunAjaranAktifId(tenantId);
+    const tahunAjaranId = await this.resolveTahunAjaranId(tenantId, dto.tahunAjaranId);
 
     // Satu transaksi: semua tersimpan, atau tidak sama sekali
     await this.prisma.$transaction(
@@ -367,12 +389,13 @@ export class AkademikService {
         const keterangan = item.catatan?.trim() || null;
         return this.prisma.nilai.upsert({
           where: {
-            santriId_mapelId_jenis_skill_tanggal: {
+            santriId_mapelId_jenis_skill_tanggal_tahunAjaranId: {
               santriId: item.santriId,
               mapelId: dto.mapelId,
               jenis: dto.jenis,
               skill,
               tanggal,
+              tahunAjaranId,
             },
           },
           create: {
@@ -387,7 +410,7 @@ export class AkademikService {
             tanggal,
             inputOleh: user.userId,
           },
-          update: { nilai: item.nilai, keterangan, inputOleh: user.userId, tahunAjaranId },
+          update: { nilai: item.nilai, keterangan, inputOleh: user.userId },
         });
       }),
     );
