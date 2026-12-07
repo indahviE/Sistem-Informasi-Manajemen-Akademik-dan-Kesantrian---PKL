@@ -9,12 +9,10 @@ import { Role } from '@prisma/client';
 import {
   BukaKunciDto,
   CreateKelulusanDto,
-  CreateRemedialDto,
   CreateUjianDto,
   GenerateRaporDto,
   InputNilaiUjianDto,
   UpdateKelulusanDto,
-  UpdateRemedialDto,
   UpdateUjianDto,
 } from './dto/penilaian.dto';
 
@@ -156,29 +154,6 @@ export class PenilaianController {
     return this.penilaianService.simpanRemedialUjian(tenantId, id, dto, user);
   }
 
-  // ===== Remedial =====
-  @Roles(...WRITE)
-  @Post('remedial')
-  createRemedial(@TenantId() tenantId: string, @Body() dto: CreateRemedialDto, @CurrentUser() user: RequestUser) {
-    return this.penilaianService.createRemedial(tenantId, dto, user);
-  }
-
-  @Roles(...WRITE)
-  @Patch('remedial/:id')
-  updateRemedial(
-    @TenantId() tenantId: string,
-    @Param('id') id: string,
-    @Body() dto: UpdateRemedialDto,
-    @CurrentUser() user: RequestUser,
-  ) {
-    return this.penilaianService.updateRemedial(tenantId, id, dto, user);
-  }
-
-  @Roles(...WRITE)
-  @Delete('remedial/:id')
-  removeRemedial(@TenantId() tenantId: string, @Param('id') id: string, @CurrentUser() user: RequestUser) {
-    return this.penilaianService.removeRemedial(tenantId, id, user);
-  }
   // ===== Rapor =====
   @Roles(...TERBATAS, Role.USTADZ)
   @Get('rapor')
