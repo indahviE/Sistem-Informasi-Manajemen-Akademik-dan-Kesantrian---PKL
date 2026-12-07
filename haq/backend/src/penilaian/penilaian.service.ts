@@ -379,11 +379,14 @@ private async assertBolehKelolaRemedial(
   private normalisasiNilai(item: InputNilaiUjianDto): { status: StatusKehadiranUjian; nilai: number | null } {
     const status = item.status ?? StatusKehadiranUjian.HADIR;
     if (status === StatusKehadiranUjian.HADIR) {
-      if (item.nilai === undefined || item.nilai === null) {
-        throw new BadRequestException('Nilai wajib diisi untuk santri yang hadir.');
-      }
-      return { status, nilai: item.nilai };
+    if (item.nilai === undefined || item.nilai === null) {
+      throw new BadRequestException('Nilai wajib diisi untuk santri yang hadir.');
     }
+    if (Number.isNaN(item.nilai) || item.nilai < 0 || item.nilai > 100) {
+      throw new BadRequestException('Nilai harus antara 0 sampai 100.');
+    }
+    return { status, nilai: item.nilai };
+  }
     // SAKIT / IZIN / ALPA: tidak ada nilai (jalur ujian susulan, bukan "di bawah KKM")
     return { status, nilai: null };
   }
@@ -1138,17 +1141,28 @@ return this.prisma.remedial.create({
       ruang,
     };
 
-    return this.prisma.remedial.upsert({
-      where: { ujianId_santriId: { ujianId, santriId } },
-      update: data,
-      create: {
-        ...data,
-        tenantId,
-        ujianId,
-        santriId,
-        mapelId: ujian.mapelId,
-      },
-    });
+    const hasil = await this.prisma.remedial.upsert({
+  where: { ujianId_santriId: { ujianId, santriId } },
+  update: data,
+  create: { ...data, tenantId, ujianId, santriId, mapelId: ujian.mapelId },
+});
+
+await this.prisma.auditLog.create({
+  data: this.audit(
+    tenantId,
+    actor,
+    lama ? 'REMEDIAL_UBAH' : 'REMEDIAL_SIMPAN',
+    ujianId,
+    lama ? 'Remedial diubah' : 'Remedial disimpan',
+    `Remedial ${santri.nama} pada ujian "${ujian.nama}" ${lama ? 'diubah' : 'disimpan'}.`,
+    {
+      santriId,
+      lama: lama ? { nilaiRemedial: lama.nilaiRemedial, nilaiAkhir: lama.nilaiAkhir, status: lama.status } : null,
+      baru: { nilaiRemedial: nilaiRem, nilaiAkhir, status: statusFinal },
+    },
+  ),
+});
+return hasil;
   }
 
     // Santri yang boleh dibuatkan rapor oleh user ini (ustadz: hanya kelas yang ia walikan).
@@ -1263,7 +1277,8 @@ return this.prisma.remedial.create({
       },
     });
 
-    // Hasil remedial untuk ujian di periode ini: nilai akhir menggantikan nilai awal
+    // Hasil remedial untuk ujian di periode ini: nilai akhir menggantikan nilai awal,
+    // hanya jika remedial itu dihitung dari nilai awal yang masih berlaku
     const remedialList = await this.prisma.remedial.findMany({
       where: {
         tenantId,
@@ -1271,9 +1286,14 @@ return this.prisma.remedial.create({
         ujianId: { in: nilaiUjianList.map((n) => n.ujianId) },
         nilaiAkhir: { not: null },
       },
-      select: { ujianId: true, nilaiAkhir: true },
+      select: { ujianId: true, nilaiAwal: true, nilaiAkhir: true },
     });
-    const akhirMap = new Map(remedialList.map((r) => [r.ujianId as string, r.nilaiAkhir as number]));
+    const nilaiAwalMap = new Map(nilaiUjianList.map((n) => [n.ujianId, n.nilai]));
+    const akhirMap = new Map(
+      remedialList
+        .filter((r) => r.nilaiAwal === nilaiAwalMap.get(r.ujianId as string))
+        .map((r) => [r.ujianId as string, r.nilaiAkhir as number]),
+    );
 
     // Nilai ujian per mapel (pakai nilai akhir remedial kalau ada)
     const ujianPerMapel = new Map<string, number[]>();
