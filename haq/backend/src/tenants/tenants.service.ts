@@ -63,12 +63,22 @@ export class TenantsService {
     private notifikasi: NotifikasiService,
   ) {}
 
-  async isSlugAvailable(kodeTenant: string): Promise<boolean> {
-    if (!/^[a-z0-9-]{3,30}$/.test(kodeTenant?.trim() ?? '')) return false;
+  async checkSlug(
+    kodeTenant: string,
+  ): Promise<{ available: boolean; reason?: 'PANJANG'; message?: string }> {
+    const kode = (kodeTenant ?? '').trim();
+    if (kode.length < 3 || kode.length > 30) {
+      return {
+        available: false,
+        reason: 'PANJANG',
+        message: 'Kode tenant harus 3 sampai 30 karakter.',
+      };
+    }
+    if (!/^[a-z0-9-]+$/.test(kode)) return { available: false };
     const existing = await this.prisma.tenant.findUnique({
-      where: { kodeTenant: kodeTenant.trim() },
+      where: { kodeTenant: kode },
     });
-    return !existing;
+    return { available: !existing };
   }
 
   async signup(dto: SignupTenantDto, ip?: string) {

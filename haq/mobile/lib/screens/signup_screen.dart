@@ -207,6 +207,11 @@ class _SignupScreenState extends State<SignupScreen> {
       _kode.text.trim().isNotEmpty &&
       RegExp(_slugPattern).hasMatch(_kode.text.trim());
 
+  bool get _slugLengthValid {
+    final panjang = _kode.text.trim().length;
+    return panjang >= 3 && panjang <= 30;
+  }
+
   String get _slugSlugified {
     final raw = _kode.text.trim().isEmpty ? 'kode-tenant' : _kode.text.trim();
     return raw;
@@ -219,7 +224,7 @@ class _SignupScreenState extends State<SignupScreen> {
       _slugCheckError = null;
     });
     _slugDebounce?.cancel();
-    if (!_slugValid) return;
+    if (!_slugValid || !_slugLengthValid) return;
     _slugDebounce = Timer(
       const Duration(milliseconds: 500),
       _checkSlugAvailability,
@@ -228,7 +233,7 @@ class _SignupScreenState extends State<SignupScreen> {
 
   Future<void> _checkSlugAvailability() async {
     final slug = _kode.text.trim();
-    if (slug.isEmpty || !_slugValid) return;
+    if (slug.isEmpty || !_slugValid || !_slugLengthValid) return;
 
     setState(() {
       _checkingSlug = true;
@@ -293,6 +298,10 @@ class _SignupScreenState extends State<SignupScreen> {
     if (!_slugValid) {
       setState(() => _error =
           'Kode Tenant wajib diisi (huruf kecil, angka, dan strip saja).');
+      return false;
+    }
+    if (!_slugLengthValid) {
+      setState(() => _error = 'Kode tenant harus 3 sampai 30 karakter.');
       return false;
     }
     if (_checkingSlug) {
@@ -554,6 +563,7 @@ class _SignupScreenState extends State<SignupScreen> {
         if (_kode.text.trim().isNotEmpty)
           _AvailabilityPill(
             slugValid: _slugValid,
+            lengthValid: _slugLengthValid,
             checking: _checkingSlug,
             available: _slugAvailable,
             error: _slugCheckError,
@@ -1403,6 +1413,7 @@ class _BerkasTileState extends State<_BerkasTile> {
 class _AvailabilityPill extends StatelessWidget {
   const _AvailabilityPill({
     required this.slugValid,
+    required this.lengthValid,
     required this.checking,
     required this.available,
     required this.slug,
@@ -1410,6 +1421,7 @@ class _AvailabilityPill extends StatelessWidget {
   });
 
   final bool slugValid;
+  final bool lengthValid;
   final bool checking;
   // null = belum sempat dicek ke backend, true = tersedia, false = sudah dipakai
   final bool? available;
@@ -1422,6 +1434,15 @@ class _AvailabilityPill extends StatelessWidget {
       return _Pill(
         icon: Icons.error_outline,
         label: 'Hanya huruf kecil, angka, dan strip yang diperbolehkan',
+        bg: PColors.errorBg,
+        fg: PColors.errorText,
+        fullWidth: true,
+      );
+    }
+    if (!lengthValid) {
+      return _Pill(
+        icon: Icons.error_outline,
+        label: 'Kode tenant harus 3 sampai 30 karakter.',
         bg: PColors.errorBg,
         fg: PColors.errorText,
         fullWidth: true,

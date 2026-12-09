@@ -21,9 +21,7 @@ export class TenantsController {
   @Public()
   @Get('check-slug')
   checkSlug(@Query('kode') kode: string) {
-    return this.tenantsService
-      .isSlugAvailable(kode)
-      .then((available) => ({ available }));
+    return this.tenantsService.checkSlug(kode);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
