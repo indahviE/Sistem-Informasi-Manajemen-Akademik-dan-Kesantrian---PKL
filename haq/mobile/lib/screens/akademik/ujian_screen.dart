@@ -1155,7 +1155,7 @@ class _FormUjianSheet extends StatefulWidget {
 class _FormUjianSheetState extends State<_FormUjianSheet> {
   final _nama = TextEditingController();
   final _kkm = TextEditingController(text: '75');
-  String _jenis = 'UAS';
+  String _jenis = 'ULANGAN';
   final _lainnyaNama = TextEditingController();
   final _lainnyaKet = TextEditingController();
   List<dynamic> _mapel = []; // mapel terdaftar (untuk dropdown)

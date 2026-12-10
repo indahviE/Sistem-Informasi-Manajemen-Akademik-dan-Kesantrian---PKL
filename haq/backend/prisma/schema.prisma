@@ -424,6 +424,7 @@ model Nilai {
   keterangan    String?
   skill         String     @default("")
   tanggal       DateTime   @db.Date
+  urutan        Int        @default(1)   // nilai ke-n pada hari yang sama
   inputOleh     String
   createdAt     DateTime   @default(now())
 
@@ -431,7 +432,7 @@ model Nilai {
   mapel       MataPelajaran @relation(fields: [mapelId], references: [id])
   tahunAjaran TahunAjaran?  @relation(fields: [tahunAjaranId], references: [id])    // BARU
 
-  @@unique([santriId, mapelId, jenis, skill, tanggal, tahunAjaranId])
+  @@unique([santriId, mapelId, jenis, skill, tanggal, tahunAjaranId, urutan], map: "nilais_unik_sesi")
   @@index([tenantId, santriId, mapelId])
   @@index([tenantId, tahunAjaranId])                                                 // BARU
   @@index([tenantId, tanggal])                                                       // BARU: urutan daftar nilai

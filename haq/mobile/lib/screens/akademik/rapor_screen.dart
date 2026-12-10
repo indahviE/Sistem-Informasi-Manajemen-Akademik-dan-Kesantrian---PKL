@@ -919,6 +919,7 @@ class _RaporDetailScreenState extends State<RaporDetailScreen> {
   bool _loading = true;
   String? _error;
   int _idx = 0; // rapor (periode) yang sedang ditampilkan
+  final Set<String> _terbuka = {}; // mapel yang rinciannya sedang dibuka
 
   /// Pimpinan/Mudir hanya memantau: tidak bisa memperbarui atau menerbitkan rapor.
   bool get _readOnly => AppScope.of(context).user?.isPimpinan == true;
@@ -1361,17 +1362,37 @@ class _RaporDetailScreenState extends State<RaporDetailScreen> {
                   const SizedBox(height: 6),
                   ...mapelList.map((m) {
                     final mm = m as Map<String, dynamic>;
-                    final harian = mm['harian'] as num?;
+                   final harian = mm['harian'] as num?;
                     final ujian = mm['ujian'] as num?;
-                    final rincian = [
-                      if (harian != null) 'Harian ${harian.toStringAsFixed(1)}',
-                      if (ujian != null) 'Ujian ${ujian.toStringAsFixed(1)}',
-                    ].join('  •  ');
-                    return _nilaiBar(
-                      mm['mapel'].toString(),
-                      _d(mm['rataRata']),
-                      kkm: (mm['kkm'] as num?)?.toDouble(),
-                      rincian: rincian,
+                    const namaJenis = {
+                      'HARIAN': 'Harian',
+                      'ULANGAN': 'Ulangan',
+                      'TAHFIDZ': 'Tahfidz',
+                      'BAHASA_ARAB': 'Bahasa Arab',
+                    };
+                    final hitung = <String, int>{};
+                    final baris = <(String, num)>[];
+                    for (final e in (mm['rincianHarian'] as List?) ?? const []) {
+                      final jenis = namaJenis['${e['jenis']}'] ?? '${e['jenis']}';
+                      final no = (hitung[jenis] ?? 0) + 1;
+                      hitung[jenis] = no;
+                      baris.add(('$jenis $no', _d(e['nilai'])));
+                    }
+                    // Rapor lama belum punya rincian: tampilkan rata-rata harian
+                    if (baris.isEmpty && harian != null) baris.add(('Harian', harian));
+                    if (ujian != null) baris.add(('Ujian', ujian));
+                   final kunci = '${r['id']}|${mm['mapel']}';
+                    return InkWell(
+                      onTap: () => setState(() {
+                        if (!_terbuka.remove(kunci)) _terbuka.add(kunci);
+                      }),
+                      child: _nilaiBar(
+                        mm['mapel'].toString(),
+                        _d(mm['rataRata']),
+                        kkm: (mm['kkm'] as num?)?.toDouble(),
+                        baris: baris,
+                        terbuka: _terbuka.contains(kunci),
+                      ),
                     );
                   }),
                 ],
@@ -1562,7 +1583,8 @@ class _RaporDetailScreenState extends State<RaporDetailScreen> {
   }
 
   /// Satu baris nilai dengan penanda KKM pada bar.
-  Widget _nilaiBar(String label, double nilai, {double? kkm, String? rincian}) {
+  Widget _nilaiBar(String label, double nilai,
+      {double? kkm, String? rincian, List<(String, num)>? baris, bool terbuka = false}) {
     final batas = kkm ?? _RC.kkm;
     final lulus = nilai >= batas;
     final fg = lulus ? _RC.greenFg : _RC.redFg;
@@ -1595,12 +1617,36 @@ class _RaporDetailScreenState extends State<RaporDetailScreen> {
                 ),
                 child: Text(nilai.toStringAsFixed(1), style: _t(12.5, FontWeight.w800, fg)),
               ),
+              if (baris != null) ...[
+                const SizedBox(width: 4),
+                Icon(
+                  terbuka ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                  size: 20,
+                  color: _RC.inkSecondary,
+                ),
+              ],
             ],
           ),
           if (rincian != null && rincian.isNotEmpty) ...[
             const SizedBox(height: 2),
             Text(rincian, style: _t(11, FontWeight.w500, _RC.inkSecondary)),
           ],
+          if (baris != null && terbuka)
+            for (final b in baris)
+              Padding(
+                padding: const EdgeInsets.only(left: 12, right: 10, top: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(b.$1, style: _t(12, FontWeight.w500, _RC.inkSecondary)),
+                    ),
+                    Text(
+                      b.$2.toStringAsFixed(b.$2 % 1 == 0 ? 0 : 1),
+                      style: _t(12, FontWeight.w700, _RC.ink),
+                    ),
+                  ],
+                ),
+              ),
           const SizedBox(height: 8),
           SizedBox(
             height: 14,
