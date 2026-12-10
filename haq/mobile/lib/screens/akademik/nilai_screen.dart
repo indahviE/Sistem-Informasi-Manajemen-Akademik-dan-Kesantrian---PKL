@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../services/api_client.dart';
 import '../../services/app_scope.dart';
+import '../../services/tahun_ajaran.dart';
 import '../ui_utils.dart';
 import '../santri/santri_ui.dart';
 
@@ -676,8 +677,8 @@ class _NilaiScreenState extends State<NilaiScreen> {
   // Hero
   // ---------------------------------------------------------------------
   Widget _hero(List<double> vals) {
-    final n = DateTime.now();
-    final mulai = n.month >= 7 ? n.year : n.year - 1;
+    final taTerpilih = _nameOf(_tahunAjaran, _tahunAjaranId, 'nama');
+    final labelTa = taTerpilih == '-' ? tahunAjaranDariTanggal() : taTerpilih;
     final avg = vals.isEmpty ? null : vals.reduce((a, b) => a + b) / vals.length;
     final mx = vals.isEmpty ? null : vals.reduce((a, b) => a > b ? a : b);
     final mn = vals.isEmpty ? null : vals.reduce((a, b) => a < b ? a : b);
@@ -731,7 +732,7 @@ class _NilaiScreenState extends State<NilaiScreen> {
                     Text('Penilaian Santri', style: sty(22, FontWeight.w800, Colors.white, h: 1.15)),
                     const SizedBox(height: 3),
                     Text(
-                      'T.A. $mulai/${mulai + 1} • Skala 0 - 100',
+                      'T.A. $labelTa • Skala 0 - 100',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: sty(12.5, FontWeight.w500, Colors.white.withOpacity(0.78)),

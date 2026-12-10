@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../services/api_client.dart';
 import '../../services/app_scope.dart';
+import '../../services/tahun_ajaran.dart';
 import '../ui_utils.dart';
 import '../signup_screen.dart' show PColors, PText;
 import '../p_theme.dart';
@@ -100,6 +101,7 @@ class _PerizinanScreenState extends State<PerizinanScreen> {
   List<Map<String, dynamic>> _santris = [];
   bool _loading = true;
   String? _error;
+  String? _taAktif;
 
   // Filter riwayat & anak yang sedang dipantau (khusus wali, multi-anak)
   String _filter = 'SEMUA'; // SEMUA | PULANG | KELUAR
@@ -130,6 +132,7 @@ class _PerizinanScreenState extends State<PerizinanScreen> {
     });
     try {
       final api = AppScope.of(context).api;
+      _taAktif = await tahunAjaranAktifNama(api);
       // Filter "hanya anak sendiri" untuk Wali sudah ditangani di backend.
       final res = await api.get(ApiUrl.perizinan);
       if (!mounted) return;
@@ -575,7 +578,7 @@ class _PerizinanScreenState extends State<PerizinanScreen> {
             children: [
               Text('Riwayat Perizinan', style: PText.headlineSm),
               const SizedBox(height: 2),
-              Text('Tahun Ajaran ${_tahunAjaranFallback()}', style: PText.bodySm),
+              Text('Tahun Ajaran ${labelTahunAjaran(_taAktif)}', style: PText.bodySm),
             ],
           ),
         ),
@@ -762,12 +765,6 @@ String _fmtDurasi(Duration d) {
 String _fmtRingkas(DateTime? d) {
   if (d == null) return '-';
   return '${d.day} ${_bulanPendek[d.month - 1]}, ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
-}
-
-String _tahunAjaranFallback([DateTime? now]) {
-  final n = now ?? DateTime.now();
-  final y = n.year;
-  return (n.month >= 7) ? '$y/${y + 1}' : '${y - 1}/$y';
 }
 
 IconData _iconForJenis(Map<String, dynamic> p) {
