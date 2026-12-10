@@ -64,6 +64,10 @@ class _NilaiScreenState extends State<NilaiScreen> {
   List<Map<String, dynamic>> _tahunAjaran = [];
   String? _tahunAjaranId;
 
+  /// true bila pengguna memilih tahun ajaran secara manual; bila false,
+  /// tahun aktif diambil ulang dari server (mengikuti toggle global).
+  bool _tahunDiubahManual = false;
+
   /// Penugasan ustadz yang login: [{kelasId, mapelId}, ...].
   /// null = tidak dibatasi (admin/pimpinan), tampil semua mapel.
   List<Map<String, dynamic>>? _tugas;
@@ -276,6 +280,13 @@ class _NilaiScreenState extends State<NilaiScreen> {
     final seq = ++_seqRiwayat;
     try {
       final api = AppScope.of(context).api;
+      // Ikuti tahun ajaran aktif global kecuali pengguna memilih manual.
+      if (!_riwayatSemua && !_tahunDiubahManual) {
+        final aktif = await api.get(ApiUrl.tahunAjaranAktif);
+        if (aktif is Map && aktif['id'] != null) {
+          _tahunAjaranId = '${aktif['id']}';
+        }
+      }
       final res = await api.get(ApiUrl.nilai, query: {
         if (_mapelId != null) 'mapelId': _mapelId!,
         'jenis': _jenis,
@@ -431,6 +442,7 @@ class _NilaiScreenState extends State<NilaiScreen> {
       _catatan.clear();
       if (taId.isNotEmpty && _tahunAjaran.any((t) => t['id'] == taId)) {
         _tahunAjaranId = taId;
+        _tahunDiubahManual = true;
       }
       _editTanggal = _tgl10(first['tanggal']);
       if (_kSkill.any((e) => e.key == sk)) _skill = sk;
@@ -857,7 +869,10 @@ class _NilaiScreenState extends State<NilaiScreen> {
                       items: [for (final t in _tahunAjaran) MapEntry(t['id'] as String, '${t['nama']}')],
                       selectedId: _tahunAjaranId,
                       onSelect: (v) {
-                        setState(() => _tahunAjaranId = v);
+                        setState(() {
+                          _tahunAjaranId = v;
+                          _tahunDiubahManual = true;
+                        });
                         _paramBerubah();
                       },
                     ),

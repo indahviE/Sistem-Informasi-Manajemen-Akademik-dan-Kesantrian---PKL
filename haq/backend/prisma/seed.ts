@@ -39,11 +39,15 @@ async function main() {
     });
   }
 
-  // Tahun ajaran
+  // Tahun ajaran (dihitung dari tanggal supaya tidak basi)
+  const sekarang = new Date();
+  const tahunMulai =
+    sekarang.getMonth() + 1 >= 7 ? sekarang.getFullYear() : sekarang.getFullYear() - 1;
+  const namaTahunAjaran = `${tahunMulai}/${tahunMulai + 1}`;
   const tahunAjaran = await prisma.tahunAjaran.upsert({
-    where: { tenantId_nama: { tenantId: tenant.id, nama: '2026/2027' } },
+    where: { tenantId_nama: { tenantId: tenant.id, nama: namaTahunAjaran } },
     update: { aktif: true },
-    create: { tenantId: tenant.id, nama: '2026/2027', aktif: true },
+    create: { tenantId: tenant.id, nama: namaTahunAjaran, aktif: true },
   });
 
   // Users di tenant

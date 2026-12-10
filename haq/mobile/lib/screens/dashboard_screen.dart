@@ -530,7 +530,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     }
 
-    if (_pimTahunAjaran == null) _muatTahunAjaran();
+    // Selalu segarkan daftar tahun ajaran agar mengikuti toggle global.
+    _muatTahunAjaran();
     final hasil = await Future.wait<Object?>([
       ambil(ApiUrl.perizinan),
       ambil(ApiUrl.pelanggaran),

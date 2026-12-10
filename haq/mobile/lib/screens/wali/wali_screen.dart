@@ -7,6 +7,13 @@ import '../santri/santri_ui.dart' show SC, SantriAvatar, SPill, statusColors;
 import '../santri/santri_detail_screen.dart';
 import 'rapor_wali_screen.dart';
 
+const Map<String, String> _skillLabelWali = {
+  'muhadatsah': 'Muhadatsah',
+  'qiraah': "Qira'ah",
+  'kitabah': 'Kitabah',
+  'istima': "Istima'",
+};
+
 class _WS {
   _WS._();
   static Color get primary => SC.primary;
@@ -64,7 +71,7 @@ class _WaliScreenState extends State<WaliScreen> {
   String? _selectedSantriId;
 
   bool _detailLoading = false;
-  List<Map<String, dynamic>> _nilai = [];
+  final Map<String, List<Map<String, dynamic>>> _nilaiPerAnak = {};
   List<Map<String, dynamic>> _absensi = [];
   List<Map<String, dynamic>> _tahfidz = [];
   bool _nilaiErr = false;
@@ -100,6 +107,7 @@ class _WaliScreenState extends State<WaliScreen> {
         _loading = false;
       });
       if (_selectedSantriId != null) _loadDetail(_selectedSantriId!);
+      _loadNilaiSemuaAnak();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -130,7 +138,6 @@ class _WaliScreenState extends State<WaliScreen> {
     }
 
     final hasil = await Future.wait([
-      ambil(ApiUrl.nilai, tambahan: {'tahunAjaranId': 'semua'}),
       ambil(ApiUrl.absensi),
       ambil(ApiUrl.tahfidz),
     ]);
@@ -140,14 +147,41 @@ class _WaliScreenState extends State<WaliScreen> {
         _first(b, keys).compareTo(_first(a, keys));
 
     setState(() {
-      _nilaiErr = hasil[0] == null;
-      _absensiErr = hasil[1] == null;
-      _tahfidzErr = hasil[2] == null;
-      _nilai = (hasil[0] ?? [])..sort((a, b) => byTanggal(a, b, ['tanggal']));
-      _absensi = (hasil[1] ?? [])..sort((a, b) => byTanggal(a, b, ['tanggal']));
-      _tahfidz = hasil[2] ?? []; // urutan dari server (tanggalSetor desc, createdAt desc)
+      _absensiErr = hasil[0] == null;
+      _tahfidzErr = hasil[1] == null;
+      _absensi = (hasil[0] ?? [])..sort((a, b) => byTanggal(a, b, ['tanggal']));
+      _tahfidz = hasil[1] ?? []; // urutan dari server (tanggalSetor desc, createdAt desc)
       _detailLoading = false;
     });
+  }
+
+  Future<void> _loadNilaiSemuaAnak() async {
+    final api = AppScope.of(context).api;
+    try {
+      final res = await api.get(
+        ApiUrl.nilai,
+        query: {'tahunAjaranId': 'semua'},
+      );
+      final grouped = <String, List<Map<String, dynamic>>>{};
+      for (final n in _asList(res)) {
+        final santriId = (n['santriId'] ??
+                (n['santri'] is Map ? n['santri']['id'] : null) ??
+                '')
+            .toString();
+        if (santriId.isEmpty) continue;
+        grouped.putIfAbsent(santriId, () => []).add(n);
+      }
+      if (!mounted) return;
+      setState(() {
+        _nilaiPerAnak
+          ..clear()
+          ..addAll(grouped);
+        _nilaiErr = false;
+      });
+    } catch (e) {
+      debugPrint('GAGAL muat nilai semua anak: $e');
+      if (mounted) setState(() => _nilaiErr = true);
+    }
   }
 
   // -------------------------------------------------------------------
@@ -662,21 +696,44 @@ Widget _tahfidzTile(Map<String, dynamic> t) {
   }
 
   // ----- Nilai -----
-  Widget _nilaiTile(Map<String, dynamic> n) {
+  Widget _nilaiSkillChip(Map<String, dynamic> n) {
     final v = n['nilai'] is num ? (n['nilai'] as num).toDouble() : double.tryParse('${n['nilai']}') ?? 0;
-    final fg = v >= 85 ? _WS.successText : (v >= 70 ? _WS.pendingText : _WS.errorText);
-    final bg = v >= 85 ? _WS.successBg : (v >= 70 ? _WS.pendingBg : _WS.errorBg);
-    final mapel = (n['mapel'] is Map ? n['mapel']['namaMapel'] : null)?.toString() ?? '';
+    final skill = (n['skill'] ?? '').toString().toLowerCase();
+    final label = skill.isEmpty ? 'Nilai' : (_skillLabelWali[skill] ?? skill);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(color: _WS.surfaceDim, borderRadius: BorderRadius.circular(999)),
+      child: Text('$label ${v.toStringAsFixed(0)}',
+          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _WS.inkSecondary)),
+    );
+  }
+
+  Widget _nilaiGroupTile(List<Map<String, dynamic>> rows) {
+    final first = rows.first;
+    final mapel = (first['mapel'] is Map ? first['mapel']['namaMapel'] : null)?.toString() ?? '';
+    final jenis = (first['jenis'] ?? '').toString();
+    final tanggal = _tgl(first['tanggal']);
+    final nilai = [
+      for (final n in rows)
+        n['nilai'] is num
+            ? (n['nilai'] as num).toDouble()
+            : double.tryParse('${n['nilai']}') ?? 0,
+    ];
+    final rata = nilai.reduce((a, b) => a + b) / nilai.length;
+    final fg = rata >= 85 ? _WS.successText : (rata >= 70 ? _WS.pendingText : _WS.errorText);
+    final bg = rata >= 85 ? _WS.successBg : (rata >= 70 ? _WS.pendingBg : _WS.errorBg);
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 40,
-            height: 40,
+            width: 44,
+            height: 44,
             alignment: Alignment.center,
             decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-            child: Text(v.toStringAsFixed(0),
+            child: Text(rata.toStringAsFixed(0),
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: fg)),
           ),
           const SizedBox(width: 12),
@@ -686,8 +743,14 @@ Widget _tahfidzTile(Map<String, dynamic> t) {
               children: [
                 Text(mapel, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _WS.ink)),
                 const SizedBox(height: 2),
-                Text('${n['jenis'] ?? ''} • ${_tgl(n['tanggal'])}',
-                    style: const TextStyle(fontSize: 11.5, color: _WS.inkSecondary)),
+                Text('$jenis • $tanggal • ${rows.length} nilai • rata-rata ${rata.toStringAsFixed(1)}',
+                    style: const TextStyle(fontSize: 11, color: _WS.inkSecondary)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [for (final n in rows) _nilaiSkillChip(n)],
+                ),
               ],
             ),
           ),
@@ -697,17 +760,37 @@ Widget _tahfidzTile(Map<String, dynamic> t) {
   }
 
   Widget _nilaiSection() {
-    return _card([
-      if (_nilaiErr)
-        _info('Nilai belum bisa dimuat.', error: true)
-      else if (_nilai.isEmpty)
-        _info('Belum ada nilai untuk santri ini.')
-      else
-        for (int i = 0; i < _nilai.length; i++) ...[
-          if (i > 0) const Divider(height: 1, color: _WS.border),
-          _nilaiTile(_nilai[i]),
-        ],
-    ]);
+    if (_nilaiErr) return _card([_info('Nilai belum bisa dimuat.', error: true)]);
+    if (_nilaiPerAnak.isEmpty) {
+      return _card([_info('Belum ada nilai untuk anak-anak Anda.')]);
+    }
+
+    final children = <Widget>[];
+    for (final anak in _anak) {
+      final rowsAnak = _nilaiPerAnak['${anak['id']}'];
+      if (rowsAnak == null || rowsAnak.isEmpty) continue;
+
+      // Beberapa nilai pada hari yang sama dikumpulkan dalam satu tampilan.
+      final groups = <String, List<Map<String, dynamic>>>{};
+      for (final n in rowsAnak) {
+        final mapelId =
+            (n['mapelId'] ?? (n['mapel'] is Map ? n['mapel']['id'] : null) ?? '').toString();
+        final key = '${_tgl(n['tanggal'])}|$mapelId|${n['jenis'] ?? ''}';
+        groups.putIfAbsent(key, () => []).add(n);
+      }
+
+      if (children.isNotEmpty) children.add(const SizedBox(height: 16));
+      children.add(_title(Icons.person_outline, '${anak['nama'] ?? 'Santri'}'));
+      final groupTiles = <Widget>[];
+      for (final rows in groups.values) {
+        if (groupTiles.isNotEmpty) {
+          groupTiles.add(const Divider(height: 1, color: _WS.border));
+        }
+        groupTiles.add(_nilaiGroupTile(rows));
+      }
+      children.addAll(groupTiles);
+    }
+    return _card(children);
   }
 
   // -------------------------------------------------------------------

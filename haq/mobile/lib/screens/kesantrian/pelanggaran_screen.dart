@@ -483,19 +483,46 @@ class _PelanggaranScreenState extends State<PelanggaranScreen> {
 
   List<Widget> _buildListChildren(List<Map<String, dynamic>> filtered, bool isWali) {
     final children = <Widget>[_buildFilterBar(), _buildRingkasan(filtered)];
-    String? lastKey;
-    for (final p in filtered) {
-      final t = DateTime.tryParse(p['tanggal']?.toString() ?? '')?.toLocal();
-      final key = t == null ? '-' : '${t.year}-${t.month}';
-      if (key != lastKey) {
-        children.add(_groupHeader(t == null ? 'Tanpa Tanggal' : '${_bulanPanjangPelanggaran[t.month - 1]} ${t.year}'));
-        lastKey = key;
+    if (isWali) {
+      // Wali melihat satu kartu per santri per hari; semua catatan hari itu
+      // tetap tersimpan dan ditampilkan sebagai daftar di dalam kartu.
+      final groups = <String, List<Map<String, dynamic>>>{};
+      for (final p in filtered) {
+        final key = '${p['santriId'] ?? ''}|${_tanggalHariPelanggaran(p)}';
+        groups.putIfAbsent(key, () => []).add(p);
       }
-      children.add(_pelanggaranCard(p));
+      String? lastKey;
+      for (final group in groups.values) {
+        final first = group.first;
+        final t = DateTime.tryParse(first['tanggal']?.toString() ?? '')?.toLocal();
+        final key = t == null ? '-' : '${t.year}-${t.month}';
+        if (key != lastKey) {
+          children.add(_groupHeader(t == null ? 'Tanpa Tanggal' : '${_bulanPanjangPelanggaran[t.month - 1]} ${t.year}'));
+          lastKey = key;
+        }
+        children.add(_pelanggaranGroupCard(group));
+      }
+    } else {
+      String? lastKey;
+      for (final p in filtered) {
+        final t = DateTime.tryParse(p['tanggal']?.toString() ?? '')?.toLocal();
+        final key = t == null ? '-' : '${t.year}-${t.month}';
+        if (key != lastKey) {
+          children.add(_groupHeader(t == null ? 'Tanpa Tanggal' : '${_bulanPanjangPelanggaran[t.month - 1]} ${t.year}'));
+          lastKey = key;
+        }
+        children.add(_pelanggaranCard(p));
+      }
     }
     if (_hasMore) children.add(_loadMoreButton()); // BARU
     if (isWali) children.add(_waliPanduan());
     return children;
+  }
+
+  String _tanggalHariPelanggaran(Map<String, dynamic> p) {
+    final t = DateTime.tryParse(p['tanggal']?.toString() ?? '')?.toLocal();
+    if (t == null) return '-';
+    return '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
   }
 
     Widget _loadMoreButton() {
@@ -1024,6 +1051,146 @@ class _PelanggaranScreenState extends State<PelanggaranScreen> {
                 fontWeight: FontWeight.w800,
                 color: selesai ? PTheme.primary : PTheme.inkSecondary)),
       ]),
+    );
+  }
+
+  Widget _pelanggaranGroupCard(List<Map<String, dynamic>> items) {
+    final first = items.first;
+    final santri = _santriOf(first);
+    final nama = (santri?['nama'] ?? 'Santri').toString();
+    final nis = (santri?['nis'] ?? '-').toString();
+    final kelas = _kelasLabel(santri);
+    final tanggal = DateTime.tryParse(first['tanggal']?.toString() ?? '')?.toLocal();
+    final totalPoin = items.fold<int>(0, (sum, p) => sum + ((p['poin'] as num?)?.toInt() ?? 0));
+    final selesai = items.every((p) => (p['status'] ?? 'DICATAT').toString() != 'DICATAT');
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _kBorder),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.035), blurRadius: 12, offset: const Offset(0, 4))],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(color: PTheme.primary.withOpacity(0.10), shape: BoxShape.circle),
+                  alignment: Alignment.center,
+                  child: Text(_initialsOf(nama),
+                      style: TextStyle(
+                          fontFamily: 'Nunito',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: PTheme.primary)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(nama,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: PText.bodyMd
+                              .copyWith(color: PTheme.ink, fontWeight: FontWeight.w800, fontSize: 14.5)),
+                      const SizedBox(height: 1),
+                      Text('NIS $nis • Kelas $kelas',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: PText.bodySm.copyWith(fontSize: 11)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _statusChip(selesai),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (tanggal != null)
+              Text(_fmtTanggalLengkap(tanggal),
+                  style: PText.bodySm.copyWith(fontSize: 11.5, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            for (final p in items) _pelanggaranItemRow(p),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                  color: _poinBg(totalPoin).withOpacity(0.5), borderRadius: BorderRadius.circular(12)),
+              child: Row(
+                children: [
+                  Text('${items.length} catatan', style: PText.bodySm.copyWith(fontSize: 11.5)),
+                  const Spacer(),
+                  Text('Total $totalPoin poin',
+                      style: TextStyle(
+                          fontFamily: 'Nunito',
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: _poinFg(totalPoin))),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pelanggaranItemRow(Map<String, dynamic> p) {
+    final jenis = (p['jenisPelanggaran'] ?? '-').toString();
+    final poin = (p['poin'] as num?)?.toInt() ?? 0;
+    final keterangan = p['keterangan']?.toString().trim();
+    final accent = _poinFg(poin);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: InkWell(
+        onTap: () => _showDetail(p),
+        borderRadius: BorderRadius.circular(12),
+        child: Row(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+              alignment: Alignment.center,
+              child: Icon(_poinIcon(poin), size: 16, color: accent),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(jenis,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PText.bodyMd
+                          .copyWith(color: PTheme.ink, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                  if (keterangan != null && keterangan.isNotEmpty)
+                    Text(keterangan,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: PText.bodySm.copyWith(fontSize: 10.5)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration:
+                  BoxDecoration(color: _poinBg(poin).withOpacity(0.8), borderRadius: BorderRadius.circular(999)),
+              child: Text('$poin poin',
+                  style: TextStyle(fontFamily: 'Nunito', fontSize: 11, fontWeight: FontWeight.w800, color: accent)),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

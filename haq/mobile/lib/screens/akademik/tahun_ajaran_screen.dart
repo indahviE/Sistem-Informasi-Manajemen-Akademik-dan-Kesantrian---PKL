@@ -459,7 +459,10 @@ class _TahunAjaranScreenState extends State<TahunAjaranScreen> {
 
   Widget _tile(Map<String, dynamic> item) {
     final aktif = item['aktif'] == true;
-    final belum = !aktif && _belumWaktunya(_s(item['nama']));
+    // Utamakan aturan dari server; fallback ke aturan lokal bila tidak ada.
+    final bisa = item['bisaDiaktifkan'];
+    final belum = !aktif &&
+        (bisa is bool ? !bisa : _belumWaktunya(_s(item['nama'])));
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
