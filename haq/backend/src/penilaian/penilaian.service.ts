@@ -1243,17 +1243,18 @@ return hasil;
     const batasTanggal = rentang ? { tanggal: rentang } : {};
 
     // Nilai non-ujian: rata-rata per mapel dalam periode
-    const nilaiGroup = await this.prisma.nilai.groupBy({
-      by: ['mapelId'],
-      where: {
-        tenantId,
-        santriId: dto.santriId,
-        jenis: { in: JENIS_NILAI_RAPOR },
-        ...batasTanggal,
-      },
-      _avg: { nilai: true },
+    const nilaiHarianList = await this.prisma.nilai.findMany({
+      where: { tenantId, santriId: dto.santriId, jenis: { in: JENIS_NILAI_RAPOR }, ...batasTanggal },
+      select: { mapelId: true, jenis: true, skill: true, nilai: true, tanggal: true, urutan: true },
+      orderBy: [{ tanggal: 'asc' }, { urutan: 'asc' }],
     });
-    const harianPerMapel = new Map(nilaiGroup.map((n) => [n.mapelId, n._avg.nilai ?? 0]));
+    const nilaiHarianPerMapel = new Map<string, typeof nilaiHarianList>();
+    for (const n of nilaiHarianList) {
+      nilaiHarianPerMapel.set(n.mapelId, [...(nilaiHarianPerMapel.get(n.mapelId) ?? []), n]);
+    }
+    const harianPerMapel = new Map(
+      [...nilaiHarianPerMapel].map(([id, list]) => [id, list.reduce((s, x) => s + x.nilai, 0) / list.length]),
+    );
 
     // Ujian dalam periode: periode cocok, atau tanggal di rentang,
     // atau (ujian tanpa tanggal) dibuat dalam rentang
@@ -1312,6 +1313,7 @@ return hasil;
     const namaMapel = new Map(mapels.map((m) => [m.id, m.namaMapel]));
     const kkmMapel = new Map(mapels.map((m) => [m.id, m.kkm]));
 
+    // SESUDAH
     const rata = (a: number[]) => a.reduce((s, x) => s + x, 0) / a.length;
     const mapelRingkas = semuaMapelId
       .filter((id) => namaMapel.has(id))
@@ -1328,6 +1330,13 @@ return hasil;
           mapel: namaMapel.get(id),
           kkm: kkmMapel.get(id) ?? null,
           harian: harian !== null ? Number(harian.toFixed(1)) : null,
+          // Tambahan: tiap nilai harian (key baru, layar Flutter lama tidak terpengaruh)
+          rincianHarian: (nilaiHarianPerMapel.get(id) ?? []).map((x) => ({
+            tanggal: x.tanggal.toISOString().slice(0, 10),
+            jenis: x.jenis,
+            skill: x.skill || null,
+            nilai: x.nilai,
+          })),
           ujian: ujianRata !== null ? Number(ujianRata.toFixed(1)) : null,
           rataRata: Number(akhir.toFixed(1)),
         };

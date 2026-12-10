@@ -259,6 +259,25 @@ export class AkademikService {
     return jenis === 'BAHASA_ARAB' ? (skill?.trim().toLowerCase() ?? '') : '';
   }
 
+// SESUDAH
+  /**
+   * Urutan nilai pada hari yang sama. Urutan dari klien dipakai apa adanya;
+   * tambahBaru = urutan berikutnya setelah yang terbesar; selain itu urutan 1
+   * (perilaku lama: input ulang menimpa nilai sesi itu).
+   */
+  private async urutanNilai(
+    key: { santriId: string; mapelId: string; jenis: JenisNilai; skill: string; tanggal: Date; tahunAjaranId: string },
+    urutan?: number,
+    tambahBaru?: boolean,
+  ): Promise<number> {
+    if (urutan) return urutan;
+    if (!tambahBaru) return 1;
+    const maks = await this.prisma.nilai.aggregate({ _max: { urutan: true }, where: key });
+    const berikut = (maks._max.urutan ?? 0) + 1;
+    if (berikut > 20) throw new BadRequestException('Satu hari maksimal 20 nilai untuk mapel dan jenis yang sama.');
+    return berikut;
+  }
+
   /** ID tahun ajaran yang sedang aktif di pondok ini (null kalau belum ada). */
   private async tahunAjaranAktifId(tenantId: string): Promise<string | null> {
     const ta = await this.prisma.tahunAjaran.findFirst({
@@ -284,8 +303,9 @@ export class AkademikService {
     return aktif;
   }
 
-  // DIUBAH: dari create() menjadi upsert(), supaya nilai yang sama di hari yang
-  // sama tidak lagi error karena unique constraint (santri + mapel + jenis + tanggal + tahun).
+  // SESUDAH
+  // Nilai harian: satu hari boleh lebih dari satu nilai (kolom urutan).
+  // Tanpa urutan/tambahBaru, perilaku lama tetap: input ulang menimpa nilai urutan 1.
   async createNilai(tenantId: string, dto: CreateNilaiDto, user: RequestUser) {
     await this.assertSantriInTenant(tenantId, dto.santriId);
     await this.assertUstadzMengajar(tenantId, user, dto.mapelId, [dto.santriId]);
@@ -293,15 +313,15 @@ export class AkademikService {
     if (Number.isNaN(tanggal.getTime())) throw new BadRequestException('Tanggal tidak valid.');
     const skill = this.normalSkill(dto.jenis, dto.skill);
     const tahunAjaranId = await this.resolveTahunAjaranId(tenantId, dto.tahunAjaranId);
+    const urutan = await this.urutanNilai(
+      { santriId: dto.santriId, mapelId: dto.mapelId, jenis: dto.jenis, skill, tanggal, tahunAjaranId },
+      dto.urutan,
+      dto.tambahBaru,
+    );
     return this.prisma.nilai.upsert({
       where: {
-        santriId_mapelId_jenis_skill_tanggal_tahunAjaranId: {
-          santriId: dto.santriId,
-          mapelId: dto.mapelId,
-          jenis: dto.jenis,
-          skill,
-          tanggal,
-          tahunAjaranId,
+        santriId_mapelId_jenis_skill_tanggal_tahunAjaranId_urutan: {
+          santriId: dto.santriId, mapelId: dto.mapelId, jenis: dto.jenis, skill, tanggal, tahunAjaranId, urutan,
         },
       },
       create: {
@@ -311,6 +331,7 @@ export class AkademikService {
         tahunAjaranId,
         jenis: dto.jenis,
         skill,
+        urutan,
         nilai: dto.nilai,
         keterangan: dto.keterangan,
         tanggal,
@@ -380,22 +401,38 @@ export class AkademikService {
     if (tanggal > this.tanggalHariIniWib()) {
       throw new BadRequestException('Tanggal tidak boleh di masa depan.');
     }
+    // SESUDAH
     const skill = this.normalSkill(dto.jenis, dto.skill);
     const tahunAjaranId = await this.resolveTahunAjaranId(tenantId, dto.tahunAjaranId);
+
+    // Urutan per santri dihitung dulu (nilai ke-n pada hari yang sama)
+    const urutanPerSantri = new Map<string, number>();
+    for (const item of itemMap.values()) {
+      urutanPerSantri.set(
+        item.santriId,
+        await this.urutanNilai(
+          { santriId: item.santriId, mapelId: dto.mapelId, jenis: dto.jenis, skill, tanggal, tahunAjaranId },
+          dto.urutan,
+          dto.tambahBaru,
+        ),
+      );
+    }
 
     // Satu transaksi: semua tersimpan, atau tidak sama sekali
     await this.prisma.$transaction(
       [...itemMap.values()].map((item) => {
         const keterangan = item.catatan?.trim() || null;
+        const urutan = urutanPerSantri.get(item.santriId) as number;
         return this.prisma.nilai.upsert({
           where: {
-            santriId_mapelId_jenis_skill_tanggal_tahunAjaranId: {
+            santriId_mapelId_jenis_skill_tanggal_tahunAjaranId_urutan: {
               santriId: item.santriId,
               mapelId: dto.mapelId,
               jenis: dto.jenis,
               skill,
               tanggal,
               tahunAjaranId,
+              urutan,
             },
           },
           create: {
@@ -405,6 +442,7 @@ export class AkademikService {
             tahunAjaranId,
             jenis: dto.jenis,
             skill,
+            urutan,
             nilai: item.nilai,
             keterangan,
             tanggal,

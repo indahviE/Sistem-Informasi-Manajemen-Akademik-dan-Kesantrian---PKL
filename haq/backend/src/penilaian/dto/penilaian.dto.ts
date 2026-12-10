@@ -34,14 +34,14 @@ export class CreateUjianDto {
   tanggal?: string;
 
   @IsOptional()
-  @IsInt()
-  @Min(1)
+  @IsInt({ message: 'Durasi harus bilangan bulat' })
+  @Min(1, { message: 'Durasi minimal 1 menit' })
   durasiMenit?: number;
 
   @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Max(100)
+  @IsNumber({}, { message: 'KKM harus angka' })
+  @Min(0, { message: 'KKM minimal 0' })
+  @Max(100, { message: 'KKM maksimal 100' })
   kkm?: number;
 }
 
@@ -67,14 +67,14 @@ export class UpdateUjianDto {
   tanggal?: string;
 
   @IsOptional()
-  @IsInt()
-  @Min(1)
+  @IsInt({ message: 'Durasi harus bilangan bulat' })
+  @Min(1, { message: 'Durasi minimal 1 menit' })
   durasiMenit?: number;
 
   @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Max(100)
+  @IsNumber({}, { message: 'KKM harus angka' })
+  @Min(0, { message: 'KKM minimal 0' })
+  @Max(100, { message: 'KKM maksimal 100' })
   kkm?: number;
 }
 
@@ -85,9 +85,9 @@ export class InputNilaiUjianDto {
 
   // Wajib diisi jika status HADIR (default). Untuk SAKIT/IZIN/ALPA nilai diabaikan (disimpan kosong).
   @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Max(100)
+ @IsNumber({}, { message: 'Nilai harus angka' })
+  @Min(0, { message: 'Nilai minimal 0' })
+  @Max(100, { message: 'Nilai maksimal 100' })
   nilai?: number;
 
   @IsOptional()
@@ -179,8 +179,8 @@ export class CreateKelulusanDto {
   predikat?: string;
 
   @IsOptional()
-  @IsInt()
-  @Min(0)
+  @IsInt({ message: 'Jumlah juz harus bilangan bulat' })
+  @Min(0, { message: 'Jumlah juz tidak boleh negatif' })
   juzYangDiHafal?: number;
 
   @IsOptional()
@@ -202,8 +202,8 @@ export class UpdateKelulusanDto {
   predikat?: string;
 
   @IsOptional()
-  @IsInt()
-  @Min(0)
+  @IsInt({ message: 'Jumlah juz harus bilangan bulat' })
+  @Min(0, { message: 'Jumlah juz tidak boleh negatif' })
   juzYangDiHafal?: number;
 
   @IsOptional()

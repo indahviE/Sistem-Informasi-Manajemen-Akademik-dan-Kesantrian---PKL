@@ -104,7 +104,10 @@ class _NilaiScreenState extends State<NilaiScreen> {
   List<dynamic> _riwayat = [];
   bool _riwayatSemua = false; // Riwayat: semua tahun atau tahun terpilih
   int _tab = 0; // 0 = input, 1 = list, 2 = riwayat
-  String? _editTanggal; // null = input baru; terisi = sedang mengubah sesi tanggal itu
+ String? _editTanggal; // null = input baru; terisi = sedang mengubah sesi tanggal itu
+  int? _editUrutan; // nilai ke-n yang sedang diubah
+  bool _tambahBaru = false; // true = menambah nilai baru pada hari ini
+  int _urutanAktif = 0; // nilai ke-n yang tampil di tab List (0 = terbaru)
   bool _sortAz = true;
   bool _loadingMeta = true;
   bool _loadingSantri = false;
@@ -143,6 +146,22 @@ class _NilaiScreenState extends State<NilaiScreen> {
   }
 
   bool get _adaTersimpan => _sesiHariIni.isNotEmpty;
+
+  int _urutanOf(dynamic r) => ((r as Map)['urutan'] as num?)?.toInt() ?? 1;
+
+  List<int> get _urutanHariIni =>
+      ({for (final r in _sesiHariIni) _urutanOf(r)}.toList()..sort());
+
+  int get _urutanDipilih {
+    final ada = _urutanHariIni;
+    if (ada.isEmpty) return 1;
+    return ada.contains(_urutanAktif) ? _urutanAktif : ada.last;
+  }
+
+  int get _urutanBerikut => _urutanHariIni.isEmpty ? 1 : _urutanHariIni.last + 1;
+
+  List<Map<String, dynamic>> get _sesiTampil =>
+      [for (final r in _sesiHariIni) if (_urutanOf(r) == _urutanDipilih) r];
 
   @override
   void initState() {
@@ -247,6 +266,8 @@ class _NilaiScreenState extends State<NilaiScreen> {
         _qS = '';
         _riwayat = [];
         _editTanggal = null;
+        _editUrutan = null;
+        _tambahBaru = false;
         for (final s in list) {
           _ctrl[s['id'] as String] = TextEditingController();
         }
@@ -294,6 +315,8 @@ class _NilaiScreenState extends State<NilaiScreen> {
   void _paramBerubah() {
     setState(() {
       _editTanggal = null;
+      _editUrutan = null;
+      _tambahBaru = false;
       _riwayat = [];
       for (final c in _ctrl.values) {
         c.clear();
@@ -380,6 +403,7 @@ class _NilaiScreenState extends State<NilaiScreen> {
     // Dihitung dulu di luar string supaya tidak ada tanda kutip bersarang.
     final namaMapel = _nameOf(_mapel, _mapelId, 'namaMapel');
     final modeEdit = _editTanggal != null;
+    final modeTambah = _tambahBaru;
 
     try {
       final api = AppScope.of(context).api;
@@ -390,12 +414,17 @@ class _NilaiScreenState extends State<NilaiScreen> {
         if (_tahunAjaranId != null) 'tahunAjaranId': _tahunAjaranId!,
         if (_pakaiSkill) 'skill': _skill,
         'tanggal': tanggal,
+        if (modeTambah) 'urutan': _urutanBerikut
+        else if (_editUrutan != null) 'urutan': _editUrutan!,
         'items': items,
       });
       if (!mounted) return;
       setState(() {
         _saving = false;
+        _urutanAktif = modeTambah ? 0 : (_editUrutan ?? _urutanAktif);
         _editTanggal = null;
+        _editUrutan = null;
+        _tambahBaru = false;
         for (final c in _ctrl.values) {
           c.clear(); // Input kosong lagi
         }
@@ -404,7 +433,9 @@ class _NilaiScreenState extends State<NilaiScreen> {
         _tab = tanggal == _iso(DateTime.now()) ? 1 : 2;
       });
       _toast(
-        modeEdit ? 'Perubahan nilai disimpan' : 'Nilai berhasil disimpan',
+        modeEdit
+            ? 'Perubahan nilai disimpan'
+            : (modeTambah ? 'Nilai tambahan disimpan' : 'Nilai berhasil disimpan'),
         subtitle: '${items.length} santri • $_jenisLabel • $namaMapel',
       );
       _loadRiwayat();
@@ -433,6 +464,8 @@ class _NilaiScreenState extends State<NilaiScreen> {
         _tahunAjaranId = taId;
       }
       _editTanggal = _tgl10(first['tanggal']);
+      _editUrutan = _urutanOf(first);
+      _tambahBaru = false;
       if (_kSkill.any((e) => e.key == sk)) _skill = sk;
       for (final r in rows) {
         final id = r['santriId'].toString();
@@ -445,9 +478,24 @@ class _NilaiScreenState extends State<NilaiScreen> {
     });
   }
 
+  void _mulaiTambah() {
+    setState(() {
+      for (final c in _ctrl.values) {
+        c.clear();
+      }
+      _catatan.clear();
+      _editTanggal = null;
+      _editUrutan = null;
+      _tambahBaru = true;
+      _tab = 0;
+    });
+  }
+
   void _batalUbah() {
     setState(() {
       _editTanggal = null;
+      _editUrutan = null;
+      _tambahBaru = false;
       for (final c in _ctrl.values) {
         c.clear();
       }
@@ -1296,39 +1344,60 @@ class _NilaiScreenState extends State<NilaiScreen> {
   }
 
   /// Bar bawah di tab List: nilai sudah tersimpan, tombol untuk mengubah.
+// SESUDAH
   Widget _ubahBar(int total) {
-    final filled = _sesiHariIni.length;
+    final filled = _sesiTampil.length;
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
       decoration: BoxDecoration(
         color: SC.surface,
         border: Border(top: BorderSide(color: SC.border)),
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.lock_outline, size: 20, color: SC.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Nilai sudah tersimpan', style: sty(13, FontWeight.w800, SC.ink)),
-                const SizedBox(height: 2),
-                Text('$filled / $total santri dinilai', style: sty(11.5, FontWeight.w500, SC.inkSecondary)),
-              ],
-            ),
+          Row(
+            children: [
+              Icon(Icons.lock_outline, size: 20, color: SC.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Nilai sudah tersimpan', style: sty(13, FontWeight.w800, SC.ink)),
+                    const SizedBox(height: 2),
+                    Text('$filled / $total santri dinilai',
+                        style: sty(11.5, FontWeight.w500, SC.inkSecondary)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: () => _mulaiUbah(_sesiTampil),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: Text('Ubah Nilai', style: sty(13, FontWeight.w700, SC.primary)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: SC.primary,
+                  side: BorderSide(color: SC.border),
+                  minimumSize: const Size(0, 46),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          OutlinedButton.icon(
-            onPressed: () => _mulaiUbah(_sesiHariIni),
-            icon: const Icon(Icons.edit_outlined, size: 16),
-            label: Text('Ubah Nilai', style: sty(13, FontWeight.w700, SC.primary)),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: SC.primary,
-              side: BorderSide(color: SC.border),
-              minimumSize: const Size(0, 46),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _mulaiTambah,
+              icon: const Icon(Icons.add_rounded, size: 18, color: Colors.white),
+              label: Text('Tambah Nilai Hari Ini', style: sty(13, FontWeight.w700, Colors.white)),
+              style: FilledButton.styleFrom(
+                backgroundColor: SC.primary,
+                minimumSize: const Size(0, 46),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+              ),
             ),
           ),
         ],
@@ -1371,7 +1440,7 @@ class _NilaiScreenState extends State<NilaiScreen> {
   // Tab List: nilai sesi hari ini (dibaca dari data tersimpan)
   // ---------------------------------------------------------------------
   List<Widget> _listTab(List<Map<String, dynamic>> sorted) {
-    final rows = _sesiHariIni;
+    final rows = _sesiTampil;
     if (rows.isEmpty) {
       return [
         emptyView('Belum ada nilai hari ini untuk pilihan di atas.'),
@@ -1405,6 +1474,21 @@ class _NilaiScreenState extends State<NilaiScreen> {
         ],
       ),
       const SizedBox(height: 10),
+      if (_urutanHariIni.length > 1) ...[
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final u in _urutanHariIni)
+              ChoiceChip(
+                label: Text('Nilai ke-$u'),
+                selected: u == _urutanDipilih,
+                onSelected: (_) => setState(() => _urutanAktif = u),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+      ],
       for (int i = 0; i < sorted.length; i++)
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
@@ -1592,7 +1676,7 @@ class _NilaiScreenState extends State<NilaiScreen> {
     for (final r in _riwayat) {
       final m = Map<String, dynamic>.from(r as Map);
       final tgl = _tgl10(m['tanggal']);
-      final key = '$tgl|${m['mapelId']}|${m['jenis']}|${m['skill'] ?? ''}|${m['tahunAjaranId'] ?? ''}';
+     final key = '$tgl|${m['mapelId']}|${m['jenis']}|${m['skill'] ?? ''}|${m['tahunAjaranId'] ?? ''}|${_urutanOf(m)}';
       groups.putIfAbsent(key, () => []).add(m);
     }
     final totalSesi = groups.length; // sebelum pencarian
@@ -1660,7 +1744,7 @@ class _NilaiScreenState extends State<NilaiScreen> {
                     Text('$mapel • ${_jenisLabelOf(first)}',
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: sty(14, FontWeight.w800, SC.ink)),
                     const SizedBox(height: 2),
-                    Text('${_fmtTgl(_tgl10(first['tanggal']))} • ${rows.length} santri • rata-rata ${_fmt(avg)}${ta == '-' ? '' : ' • $ta'}',
+                    Text('${_fmtTgl(_tgl10(first['tanggal']))}${_urutanOf(first) > 1 ? ' • Nilai ke-${_urutanOf(first)}' : ''} • ${rows.length} santri • rata-rata ${_fmt(avg)}${ta == '-' ? '' : ' • $ta'}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: sty(11.5, FontWeight.w500, SC.inkSecondary)),
@@ -2011,7 +2095,7 @@ class _NilaiScreenState extends State<NilaiScreen> {
     if (_tab == 0) {
       heroVals = vals;
     } else if (_tab == 1) {
-      heroVals = [for (final r in _sesiHariIni) ((r['nilai'] as num?) ?? 0).toDouble()];
+      heroVals = [for (final r in _sesiTampil) ((r['nilai'] as num?) ?? 0).toDouble()];
     } else {
       heroVals = [for (final r in _riwayat) (((r as Map)['nilai'] as num?) ?? 0).toDouble()];
     }
@@ -2059,12 +2143,18 @@ class _NilaiScreenState extends State<NilaiScreen> {
                                   emptyView('Kelas ini belum punya santri.')
                                 else if (_tab == 0) ...[
                                   if (_editTanggal != null) ...[
-                                    _infoBanner('Mengubah nilai sesi ${_fmtTgl(_editTanggal!)}',
+                                    _infoBanner(
+                                        'Mengubah nilai ke-${_editUrutan ?? 1} sesi ${_fmtTgl(_editTanggal!)}',
+                                        onBatal: _batalUbah),
+                                    const SizedBox(height: 12),
+                                  ] else if (_tambahBaru) ...[
+                                    _infoBanner(
+                                        'Menambah nilai ke-$_urutanBerikut hari ini. Nilai lama tidak ditimpa.',
                                         onBatal: _batalUbah),
                                     const SizedBox(height: 12),
                                   ] else if (_adaTersimpan) ...[
                                     _infoBanner(
-                                        'Nilai hari ini untuk pilihan ini sudah ada. Menyimpan lagi bisa menimpa nilai santri yang sama. Untuk mengubah, pakai Ubah Nilai di tab List.'),
+                                        'Nilai hari ini sudah ada. Menyimpan dari sini akan menimpa nilai ke-1. Untuk nilai baru, pakai Tambah Nilai Hari Ini di tab List.'),
                                     const SizedBox(height: 12),
                                   ],
                                   _listHeader(sorted.length, filled > 0),
