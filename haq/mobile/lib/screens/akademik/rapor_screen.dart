@@ -919,6 +919,7 @@ class _RaporDetailScreenState extends State<RaporDetailScreen> {
   bool _loading = true;
   String? _error;
   int _idx = 0; // rapor (periode) yang sedang ditampilkan
+  final Set<String> _terbuka = {}; // mapel yang rinciannya sedang dibuka
 
   /// Pimpinan/Mudir hanya memantau: tidak bisa memperbarui atau menerbitkan rapor.
   bool get _readOnly => AppScope.of(context).user?.isPimpinan == true;
@@ -1380,11 +1381,18 @@ class _RaporDetailScreenState extends State<RaporDetailScreen> {
                     // Rapor lama belum punya rincian: tampilkan rata-rata harian
                     if (baris.isEmpty && harian != null) baris.add(('Harian', harian));
                     if (ujian != null) baris.add(('Ujian', ujian));
-                    return _nilaiBar(
-                      mm['mapel'].toString(),
-                      _d(mm['rataRata']),
-                      kkm: (mm['kkm'] as num?)?.toDouble(),
-                      baris: baris,
+                   final kunci = '${r['id']}|${mm['mapel']}';
+                    return InkWell(
+                      onTap: () => setState(() {
+                        if (!_terbuka.remove(kunci)) _terbuka.add(kunci);
+                      }),
+                      child: _nilaiBar(
+                        mm['mapel'].toString(),
+                        _d(mm['rataRata']),
+                        kkm: (mm['kkm'] as num?)?.toDouble(),
+                        baris: baris,
+                        terbuka: _terbuka.contains(kunci),
+                      ),
                     );
                   }),
                 ],
@@ -1576,7 +1584,7 @@ class _RaporDetailScreenState extends State<RaporDetailScreen> {
 
   /// Satu baris nilai dengan penanda KKM pada bar.
   Widget _nilaiBar(String label, double nilai,
-      {double? kkm, String? rincian, List<(String, num)>? baris}) {
+      {double? kkm, String? rincian, List<(String, num)>? baris, bool terbuka = false}) {
     final batas = kkm ?? _RC.kkm;
     final lulus = nilai >= batas;
     final fg = lulus ? _RC.greenFg : _RC.redFg;
@@ -1609,13 +1617,21 @@ class _RaporDetailScreenState extends State<RaporDetailScreen> {
                 ),
                 child: Text(nilai.toStringAsFixed(1), style: _t(12.5, FontWeight.w800, fg)),
               ),
+              if (baris != null) ...[
+                const SizedBox(width: 4),
+                Icon(
+                  terbuka ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                  size: 20,
+                  color: _RC.inkSecondary,
+                ),
+              ],
             ],
           ),
           if (rincian != null && rincian.isNotEmpty) ...[
             const SizedBox(height: 2),
             Text(rincian, style: _t(11, FontWeight.w500, _RC.inkSecondary)),
           ],
-          if (baris != null)
+          if (baris != null && terbuka)
             for (final b in baris)
               Padding(
                 padding: const EdgeInsets.only(left: 12, right: 10, top: 4),

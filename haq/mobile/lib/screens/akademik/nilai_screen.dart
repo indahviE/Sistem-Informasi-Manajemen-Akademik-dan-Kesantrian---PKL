@@ -779,7 +779,10 @@ class _NilaiScreenState extends State<NilaiScreen> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {
-            setState(() => _tab = i);
+            setState(() {
+              _tab = i;
+              _error = null;
+            });
             if (i != 0) _loadRiwayat();
           },
           child: AnimatedContainer(
