@@ -95,11 +95,9 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
         _kelas = toList(k);
         _wali = toList(w);
         _loading = false;
-        final awal = tahunAwalTahunAjaran(taAktif);
-        if (!_isEdit &&
-            awal != null &&
-            _tahun.text == '${DateTime.now().year}') {
-          _tahun.text = '$awal';
+        final tahunDefault = tahunMasukDefaultTahunAjaran(taAktif);
+        if (!_isEdit && _tahun.text == '${DateTime.now().year}') {
+          _tahun.text = '$tahunDefault';
         }
       });
     } catch (e) {

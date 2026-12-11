@@ -56,10 +56,19 @@ String labelTahunAjaran(String? aktifNama, [DateTime? tanggal]) {
   return tahunAjaranDariTanggal(tanggal);
 }
 
-/// Tahun awal dari nama tahun ajaran, mis. "2025/2026" -> 2025.
-int? tahunAwalTahunAjaran(String? nama) {
-  final m = RegExp(r'^(\d{4})').firstMatch(nama?.trim() ?? '');
-  return m == null ? null : int.parse(m.group(1)!);
+/// Tahun masuk default untuk santri baru:
+/// - tahun kalender sekarang masih di rentang nama TA -> tahun sekarang
+/// - TA sudah lewat / belum masuk -> tahun awal TA
+/// - nama tidak berpola -> tahun sekarang
+int tahunMasukDefaultTahunAjaran(String? nama, [DateTime? tanggal]) {
+  final sekarang = (tanggal ?? DateTime.now()).year;
+  final m = RegExp(
+    r'^(\d{4})\s*[\/\-]\s*(\d{4})',
+  ).firstMatch(nama?.trim() ?? '');
+  if (m == null) return sekarang;
+  final awal = int.parse(m.group(1)!);
+  final akhir = int.parse(m.group(2)!);
+  return sekarang >= awal && sekarang <= akhir ? sekarang : awal;
 }
 
 /// Juli-Desember = Ganjil, Januari-Juni = Genap.

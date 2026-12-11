@@ -1115,7 +1115,7 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
     final api = AppScope.of(context).api;
     final taAktif = await tahunAjaranAktifNama(api);
     if (!mounted) return;
-    final tahunDefault = tahunAwalTahunAjaran(taAktif) ?? DateTime.now().year;
+    final tahunDefault = tahunMasukDefaultTahunAjaran(taAktif);
     final nama = TextEditingController();
     final nis = TextEditingController();
     final kamar = TextEditingController();

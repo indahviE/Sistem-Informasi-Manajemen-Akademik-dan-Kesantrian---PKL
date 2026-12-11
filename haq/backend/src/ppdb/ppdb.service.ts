@@ -13,6 +13,7 @@ import {
   UpdatePendaftaranDto,
 } from './dto/ppdb.dto';
 import { NotifikasiService } from '../notifikasi/notifikasi.service';
+import { tahunMasukDefaultDariNama } from '../common/tahun-ajaran.util';
 
 @Injectable()
 export class PpdbService {
@@ -220,15 +221,14 @@ export class PpdbService {
     return { ...updated, message: 'Status pendaftaran diperbarui.' };
   }
 
-  /** Tahun awal tahun ajaran aktif, mis. "2025/2026" -> 2025. */
-  private async tahunAwalAktif(tenantId: string): Promise<number> {
+  /** Tahun masuk default: tahun sekarang bila masih dalam rentang TA aktif. */
+  private async tahunMasukDefault(tenantId: string): Promise<number> {
     const ta = await this.prisma.tahunAjaran.findFirst({
       where: { tenantId, aktif: true },
       select: { nama: true },
       orderBy: { nama: 'desc' },
     });
-    const match = /^(\d{4})/.exec(ta?.nama ?? '');
-    return match ? Number(match[1]) : new Date().getFullYear();
+    return tahunMasukDefaultDariNama(ta?.nama ?? '');
   }
 
   private async createSantriDariPendaftaran(p: {
@@ -238,7 +238,7 @@ export class PpdbService {
     jenisKelamin: string;
     tanggalLahir?: Date | null;
   }, kelasId?: string) {
-    const tahun = await this.tahunAwalAktif(p.tenantId);
+    const tahun = await this.tahunMasukDefault(p.tenantId);
     const prefix = String(tahun);
     const pola = new RegExp(`^${prefix}\\d{4}$`);
     const rows = await this.prisma.santri.findMany({
