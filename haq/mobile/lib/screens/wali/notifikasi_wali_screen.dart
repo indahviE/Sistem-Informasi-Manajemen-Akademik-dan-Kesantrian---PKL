@@ -24,6 +24,7 @@ import '../../services/api_client.dart';
 import '../../services/app_scope.dart';
 import '../santri/santri_ui.dart';
 import '../ui_utils.dart';
+import 'wali_ui.dart';
 
 class _NC {
   _NC._();
@@ -45,9 +46,26 @@ class _NC {
   static const dot = Color(0xFFB91C1C);
 }
 
-enum _Kat { perizinan, pelanggaran, kesehatan, nilai, absensi, darurat, lainnya }
+enum _Kat {
+  perizinan,
+  pelanggaran,
+  kesehatan,
+  nilai,
+  absensi,
+  darurat,
+  lainnya,
+}
 
-enum _Filter { semua, belumDibaca, perizinan, pelanggaran, kesehatan, nilai, absensi, darurat }
+enum _Filter {
+  semua,
+  belumDibaca,
+  perizinan,
+  pelanggaran,
+  kesehatan,
+  nilai,
+  absensi,
+  darurat,
+}
 
 _Kat _katOf(String jenis) {
   final j = jenis.toUpperCase();
@@ -142,7 +160,9 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
 
   Future<void> _markAllRead() async {
     final before = List<Map<String, dynamic>>.from(_items);
-    setState(() => _items = _items.map((n) => {...n, 'statusBaca': true}).toList());
+    setState(
+      () => _items = _items.map((n) => {...n, 'statusBaca': true}).toList(),
+    );
     try {
       await AppScope.of(context).api.post('${ApiUrl.notifikasi}/read-all', {});
       widget.onReadStateChanged?.call();
@@ -179,11 +199,13 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
 
   int _countFor(_Filter f) => _items.where((n) => _match(f, n)).length;
 
-  List<Map<String, dynamic>> get _filtered => _items.where((n) => _match(_filter, n)).toList();
+  List<Map<String, dynamic>> get _filtered =>
+      _items.where((n) => _match(_filter, n)).toList();
 
   /// "Penting": kabar darurat yang belum dibaca.
-  List<Map<String, dynamic>> get _urgent =>
-      _items.where((n) => _isUnread(n) && _katOf('${n['jenis']}') == _Kat.darurat).toList();
+  List<Map<String, dynamic>> get _urgent => _items
+      .where((n) => _isUnread(n) && _katOf('${n['jenis']}') == _Kat.darurat)
+      .toList();
 
   // ----------------------------------------------------------------- build
   @override
@@ -193,29 +215,29 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
       child: _loading
           ? loadingView()
           : _error != null
-              ? errorView(_error!, _load)
-              : RefreshIndicator(
-                  color: _NC.primary,
-                  onRefresh: _load,
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 480),
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-                        children: [
-                          _buildHeader(),
-                          const SizedBox(height: 14),
-                          _buildStatusCard(),
-                          const SizedBox(height: 16),
-                          _buildFilterChips(),
-                          ..._buildGroupedList(),
-                        ],
-                      ),
-                    ),
+          ? errorView(_error!, _load)
+          : RefreshIndicator(
+              color: _NC.primary,
+              onRefresh: _load,
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                    children: [
+                      _buildHeader(),
+                      const SizedBox(height: 14),
+                      _buildStatusCard(),
+                      const SizedBox(height: 16),
+                      _buildFilterChips(),
+                      ..._buildGroupedList(),
+                    ],
                   ),
                 ),
+              ),
+            ),
     );
   }
 
@@ -253,7 +275,11 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
                 child: SizedBox(
                   width: 46,
                   height: 46,
-                  child: Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: _NC.primary),
+                  child: Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    size: 18,
+                    color: _NC.primary,
+                  ),
                 ),
               ),
             ),
@@ -283,7 +309,10 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
                     if (unread > 0) ...[
                       const SizedBox(width: 8),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: _NC.dot,
                           borderRadius: BorderRadius.circular(999),
@@ -342,7 +371,11 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
                   child: const SizedBox(
                     width: 46,
                     height: 46,
-                    child: Icon(Icons.done_all_rounded, size: 20, color: Colors.white),
+                    child: Icon(
+                      Icons.done_all_rounded,
+                      size: 20,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ),
@@ -355,7 +388,11 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
                 color: _NC.surfaceDim,
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Icon(Icons.notifications_none_rounded, size: 21, color: _NC.inkSecondary),
+              child: const Icon(
+                Icons.notifications_none_rounded,
+                size: 21,
+                color: _NC.inkSecondary,
+              ),
             ),
         ],
       ),
@@ -378,7 +415,11 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
         ),
         borderRadius: BorderRadius.circular(22),
         boxShadow: [
-          BoxShadow(color: _NC.primary.withOpacity(0.22), blurRadius: 16, offset: const Offset(0, 6)),
+          BoxShadow(
+            color: _NC.primary.withOpacity(0.22),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
         ],
       ),
       child: Stack(
@@ -415,23 +456,34 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(children: const [
-                      Icon(Icons.circle, size: 8, color: _NC.gold),
-                      SizedBox(width: 6),
-                      Text('KABAR SANTRI',
+                    Row(
+                      children: const [
+                        Icon(Icons.circle, size: 8, color: _NC.gold),
+                        SizedBox(width: 6),
+                        Text(
+                          'KABAR SANTRI',
                           style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.8)),
-                    ]),
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                      ],
+                    ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.14),
-                          borderRadius: BorderRadius.circular(999)),
-                      child: const Text('Mode Pantau',
-                          style: TextStyle(color: Colors.white, fontSize: 11)),
+                        color: Colors.white.withOpacity(0.14),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Text(
+                        'Mode Pantau',
+                        style: TextStyle(color: Colors.white, fontSize: 11),
+                      ),
                     ),
                   ],
                 ),
@@ -440,19 +492,32 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
                   crossAxisAlignment: CrossAxisAlignment.baseline,
                   textBaseline: TextBaseline.alphabetic,
                   children: [
-                    Text('$_unreadCount',
-                        style: const TextStyle(
-                            fontSize: 38,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                            height: 1)),
+                    Text(
+                      '$_unreadCount',
+                      style: const TextStyle(
+                        fontSize: 38,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        height: 1,
+                      ),
+                    ),
                     const SizedBox(width: 8),
-                    const Text('Belum Dibaca',
-                        style: TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w600, color: Colors.white)),
+                    const Text(
+                      'Belum Dibaca',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
                     const Spacer(),
-                    Text('dari $total notifikasi',
-                        style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.65))),
+                    Text(
+                      'dari $total notifikasi',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.white.withOpacity(0.65),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 14),
@@ -462,12 +527,19 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
                     value: progress,
                     minHeight: 6,
                     backgroundColor: Colors.white.withOpacity(0.16),
-                    valueColor: const AlwaysStoppedAnimation<Color>(_NC.goldLight),
+                    valueColor: const AlwaysStoppedAnimation<Color>(
+                      _NC.goldLight,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 6),
-                Text('${(progress * 100).round()}% sudah dibaca',
-                    style: TextStyle(fontSize: 11, color: Colors.white.withOpacity(0.7))),
+                Text(
+                  '${(progress * 100).round()}% sudah dibaca',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Colors.white.withOpacity(0.7),
+                  ),
+                ),
                 if (urgent.isNotEmpty) ...[
                   const SizedBox(height: 14),
                   Container(
@@ -481,20 +553,35 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.priority_high_rounded, size: 18, color: _NC.gold),
+                        const Icon(
+                          Icons.priority_high_rounded,
+                          size: 18,
+                          color: _NC.gold,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Text.rich(TextSpan(children: [
+                          child: Text.rich(
                             TextSpan(
-                                text: '${urgent.length} Kabar Penting: ',
-                                style: const TextStyle(
+                              children: [
+                                TextSpan(
+                                  text: '${urgent.length} Kabar Penting: ',
+                                  style: const TextStyle(
                                     color: _NC.goldLight,
                                     fontWeight: FontWeight.w700,
-                                    fontSize: 12.5)),
-                            const TextSpan(
-                                text: 'ada informasi keadaan darurat yang perlu Anda baca.',
-                                style: TextStyle(color: Colors.white, fontSize: 12.5)),
-                          ])),
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                                const TextSpan(
+                                  text:
+                                      'ada informasi keadaan darurat yang perlu Anda baca.',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -555,31 +642,45 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
                 children: [
                   if (showDot) ...[
                     Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                            color: selected ? _NC.goldLight : _NC.dot, shape: BoxShape.circle)),
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: selected ? _NC.goldLight : _NC.dot,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
                     const SizedBox(width: 6),
                   ],
-                  Text(entries[i].value,
-                      style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: selected ? Colors.white : _NC.inkSecondary)),
+                  Text(
+                    entries[i].value,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? Colors.white : _NC.inkSecondary,
+                    ),
+                  ),
                   const SizedBox(width: 6),
                   Container(
                     constraints: const BoxConstraints(minWidth: 24),
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
-                      color: selected ? Colors.white.withOpacity(0.2) : _NC.surfaceDim,
+                      color: selected
+                          ? Colors.white.withOpacity(0.2)
+                          : _NC.surfaceDim,
                       borderRadius: BorderRadius.circular(999),
                     ),
-                    child: Text('${_countFor(f)}',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: selected ? Colors.white : _NC.ink)),
+                    child: Text(
+                      '${_countFor(f)}',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: selected ? Colors.white : _NC.ink,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -595,17 +696,19 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
     final items = _filtered;
     if (items.isEmpty) {
       return [
-        const SizedBox(height: 60),
-        Center(
-          child: emptyView(_items.isEmpty
-              ? 'Belum ada notifikasi.'
-              : 'Tidak ada notifikasi di kategori ini.'),
+        const SizedBox(height: 24),
+        WaliEmpty(
+          message: _items.isEmpty
+              ? 'Belum ada kabar untuk anak Anda.'
+              : 'Tidak ada kabar di kategori ini.',
+          icon: Icons.notifications_none_rounded,
         ),
       ];
     }
 
     DateTime dtOf(Map<String, dynamic> n) =>
-        DateTime.tryParse('${n['tanggal']}')?.toLocal() ?? DateTime.fromMillisecondsSinceEpoch(0);
+        DateTime.tryParse('${n['tanggal']}')?.toLocal() ??
+        DateTime.fromMillisecondsSinceEpoch(0);
 
     final sorted = [...items]..sort((a, b) => dtOf(b).compareTo(dtOf(a)));
 
@@ -616,48 +719,79 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
 
     final widgets = <Widget>[];
     groups.forEach((key, list) {
-      widgets.add(Padding(
-        padding: const EdgeInsets.only(top: 20, bottom: 10),
-        child: Row(
-          children: [
-            Container(
-              width: 4,
-              height: 14,
-              decoration: BoxDecoration(
-                color: _NC.gold,
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(key,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.4,
-                      color: _NC.inkSecondary)),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-              decoration: BoxDecoration(
-                color: _NC.surfaceDim,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text('${list.length} Kabar',
-                  style: const TextStyle(
-                      fontSize: 11, fontWeight: FontWeight.w600, color: _NC.inkSecondary)),
-            ),
-          ],
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: _buildTanggalCard(key, list),
         ),
-      ));
-      widgets.addAll(list.map(_buildCard));
+      );
     });
     return widgets;
   }
 
-  Widget _buildCard(Map<String, dynamic> n) {
+  /// Satu kartu per tanggal: tanggal jadi header di dalam kartu, lalu baris
+  /// kabar dipisah divider tipis. Bukan lagi satu kartu per notifikasi.
+  Widget _buildTanggalCard(String tanggal, List<Map<String, dynamic>> list) {
+    final unread = list.where(_isUnread).length;
+    return WaliCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 4,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: WU.gold,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    tanggal,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'Nunito',
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.4,
+                      color: WU.inkSecondary,
+                    ),
+                  ),
+                ),
+                if (unread > 0) ...[
+                  WaliPill(
+                    label: '$unread baru',
+                    bg: WU.goldSurface,
+                    fg: WU.gold,
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                WaliPill(
+                  label: '${list.length} kabar',
+                  bg: WU.surfaceDim,
+                  fg: WU.inkSecondary,
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, thickness: 1, color: WU.border),
+          for (var i = 0; i < list.length; i++) ...[
+            _buildNotifRow(list[i]),
+            if (i != list.length - 1)
+              const Divider(height: 1, thickness: 1, color: WU.border),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNotifRow(Map<String, dynamic> n) {
     final kat = _katOf('${n['jenis']}');
     final st = _style(kat);
     final unread = _isUnread(n);
@@ -668,105 +802,111 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
         : _katLabel(kat);
     final aksi = _actions(kat);
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: unread ? _NC.surface : _NC.surfaceDim,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: unread ? _NC.border : Colors.transparent),
-        boxShadow: unread
-            ? [
-                BoxShadow(
-                  color: _NC.ink.withOpacity(0.04),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
+    return Material(
+      color: unread ? WU.goldSurface.withOpacity(0.45) : Colors.transparent,
+      child: InkWell(
+        onTap: () => _markRead('${n['id']}'),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: unread ? st.bg : WU.border.withOpacity(0.6),
+                  borderRadius: BorderRadius.circular(13),
                 ),
-              ]
-            : null,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: () => _markRead('${n['id']}'),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: unread ? st.bg : _NC.border.withOpacity(0.6),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(st.icon, size: 21, color: unread ? st.fg : _NC.inkSecondary),
+                child: Icon(
+                  st.icon,
+                  size: 19,
+                  color: unread ? st.fg : WU.inkSecondary,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: unread ? st.bg : _NC.border.withOpacity(0.6),
-                          borderRadius: BorderRadius.circular(999),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: WaliPill(
+                              label: tag,
+                              bg: unread ? st.bg : WU.surfaceDim,
+                              fg: unread ? st.fg : WU.inkSecondary,
+                            ),
+                          ),
                         ),
-                        child: Text(tag,
-                            style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.2,
-                                color: unread ? st.fg : _NC.inkSecondary)),
+                        if (unread)
+                          Container(
+                            width: 7,
+                            height: 7,
+                            margin: const EdgeInsets.only(left: 6),
+                            decoration: BoxDecoration(
+                              color: kat == _Kat.pelanggaran
+                                  ? WU.gold
+                                  : WU.errorText,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${n['pesan']}',
+                      style: TextStyle(
+                        fontFamily: 'Nunito',
+                        fontSize: 13,
+                        height: 1.35,
+                        color: WU.ink,
+                        fontWeight: unread ? FontWeight.w700 : FontWeight.w400,
                       ),
-                      const SizedBox(height: 8),
-                      Text('${n['pesan']}',
-                          style: TextStyle(
-                              fontSize: 13.5,
-                              height: 1.4,
-                              color: _NC.ink,
-                              fontWeight: unread ? FontWeight.w700 : FontWeight.w400)),
-                      const SizedBox(height: 8),
-                      Row(children: [
-                        const Icon(Icons.schedule_rounded, size: 13, color: _NC.inkSecondary),
-                        const SizedBox(width: 5),
-                        Text(dt == null ? '-' : _relativeTime(dt),
-                            style: const TextStyle(fontSize: 11.5, color: _NC.inkSecondary)),
-                      ]),
-                      if (aksi.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            for (int i = 0; i < aksi.length; i++)
-                              _ActionPill(
-                                label: aksi[i].label,
-                                filled: i == 0,
-                                onTap: () {
-                                  _markRead('${n['id']}');
-                                  widget.onNavigate?.call(aksi[i].menu);
-                                },
-                              ),
-                          ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.schedule_rounded,
+                          size: 12,
+                          color: WU.inkSecondary,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          dt == null ? '-' : _relativeTime(dt),
+                          style: const TextStyle(
+                            fontFamily: 'Nunito',
+                            fontSize: 11,
+                            color: WU.inkSecondary,
+                          ),
                         ),
                       ],
+                    ),
+                    if (aksi.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          for (int i = 0; i < aksi.length; i++)
+                            _ActionPill(
+                              label: aksi[i].label,
+                              filled: i == 0,
+                              onTap: () {
+                                _markRead('${n['id']}');
+                                widget.onNavigate?.call(aksi[i].menu);
+                              },
+                            ),
+                        ],
+                      ),
                     ],
-                  ),
+                  ],
                 ),
-                if (unread)
-                  Container(
-                    margin: const EdgeInsets.only(top: 4, left: 6),
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                        color: kat == _Kat.pelanggaran ? _NC.goldLight : _NC.dot,
-                        shape: BoxShape.circle),
-                  ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -798,11 +938,23 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
       case _Kat.perizinan:
         return (icon: Icons.exit_to_app, bg: _NC.mint, fg: _NC.primary);
       case _Kat.pelanggaran:
-        return (icon: Icons.gavel, bg: const Color(0xFFFFE9B8), fg: const Color(0xFF7A5B10));
+        return (
+          icon: Icons.gavel,
+          bg: const Color(0xFFFFE9B8),
+          fg: const Color(0xFF7A5B10),
+        );
       case _Kat.kesehatan:
-        return (icon: Icons.medical_services_outlined, bg: _NC.errorBg, fg: _NC.errorText);
+        return (
+          icon: Icons.medical_services_outlined,
+          bg: _NC.errorBg,
+          fg: _NC.errorText,
+        );
       case _Kat.nilai:
-        return (icon: Icons.grade_outlined, bg: const Color(0xFFFAF5EC), fg: _NC.gold);
+        return (
+          icon: Icons.grade_outlined,
+          bg: const Color(0xFFFAF5EC),
+          fg: _NC.gold,
+        );
       case _Kat.absensi:
         return (icon: Icons.checklist, bg: _NC.mint, fg: _NC.primary);
       case _Kat.darurat:
@@ -832,14 +984,27 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
   }
 
   static const _bulan = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
   ];
 
   String _dateKey(DateTime dt) {
     final now = DateTime.now();
-    final diff = DateTime(now.year, now.month, now.day)
-        .difference(DateTime(dt.year, dt.month, dt.day))
-        .inDays;
+    final diff = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).difference(DateTime(dt.year, dt.month, dt.day)).inDays;
     final f = '${dt.day} ${_bulan[dt.month - 1]} ${dt.year}'.toUpperCase();
     if (diff == 0) return 'HARI INI ($f)';
     if (diff == 1) return 'KEMARIN ($f)';
@@ -859,7 +1024,11 @@ class _NotifikasiWaliScreenState extends State<NotifikasiWaliScreen> {
 // ============================================================================
 
 class _ActionPill extends StatelessWidget {
-  const _ActionPill({required this.label, required this.filled, required this.onTap});
+  const _ActionPill({
+    required this.label,
+    required this.filled,
+    required this.onTap,
+  });
 
   final String label;
   final bool filled;
@@ -883,80 +1052,23 @@ class _ActionPill extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(label,
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: filled ? Colors.white : _NC.inkSecondary)),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: filled ? Colors.white : _NC.inkSecondary,
+                ),
+              ),
               const SizedBox(width: 4),
-              Icon(Icons.arrow_forward_rounded,
-                  size: 14, color: filled ? Colors.white : _NC.inkSecondary),
+              Icon(
+                Icons.arrow_forward_rounded,
+                size: 14,
+                color: filled ? Colors.white : _NC.inkSecondary,
+              ),
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Kartu "semua sudah dibaca" — tampil di bawah daftar kalau tidak ada yang belum dibaca.
-class _AllReadCard extends StatelessWidget {
-  const _AllReadCard({
-    this.title = 'Semua kabar sudah dibaca',
-    this.subtitle = 'Tidak ada kabar baru tentang anak Anda.',
-  });
-
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: _NC.mint.withOpacity(0.55),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: _NC.primary.withOpacity(0.12)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [_NC.primary, _NC.primaryEnd],
-              ),
-            ),
-            child: const Icon(Icons.done_all_rounded, size: 20, color: Colors.white),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: _NC.ink,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: const TextStyle(fontSize: 12, color: _NC.inkSecondary, height: 1.4),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
