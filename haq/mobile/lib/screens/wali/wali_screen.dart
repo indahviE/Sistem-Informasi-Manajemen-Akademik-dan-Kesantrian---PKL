@@ -1081,15 +1081,18 @@ class _NilaiMapelCardState extends State<_NilaiMapelCard> {
               Container(
                 width: 42,
                 height: 42,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: WU.goldSurface,
                   borderRadius: BorderRadius.circular(13),
                   border: Border.all(color: WU.gold.withOpacity(0.25)),
                 ),
-                child: const Icon(
-                  Icons.menu_book_rounded,
-                  size: 20,
-                  color: WU.gold,
+                child: const Center(
+                  child: Icon(
+                    Icons.menu_book_rounded,
+                    size: 20,
+                    color: WU.gold,
+                  ),
                 ),
               ),
               const SizedBox(width: 10),

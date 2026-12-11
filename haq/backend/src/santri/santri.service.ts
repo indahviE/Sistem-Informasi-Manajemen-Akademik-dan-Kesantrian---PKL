@@ -116,14 +116,26 @@ export class SantriService {
     return prefix + String(maks + 1).padStart(4, '0');
   }
 
+  /** Tahun awal tahun ajaran aktif, mis. "2025/2026" -> 2025. */
+  private async tahunAwalAktif(tenantId: string): Promise<number> {
+    const ta = await this.prisma.tahunAjaran.findFirst({
+      where: { tenantId, aktif: true },
+      select: { nama: true },
+      orderBy: { nama: 'desc' },
+    });
+    const match = /^(\d{4})/.exec(ta?.nama ?? '');
+    return match ? Number(match[1]) : new Date().getFullYear();
+  }
+
   async create(tenantId: string, dto: CreateSantriDto) {
     const manual = dto.nis?.trim();
+    const tahunMasuk = dto.tahunMasuk ?? (await this.tahunAwalAktif(tenantId));
 
     // Coba ulang kalau dua admin menyimpan bersamaan dan NIS otomatisnya bentrok.
     for (let percobaan = 0; percobaan < 5; percobaan++) {
       const nis =
         manual ||
-        (await this.buatNisBerikutnya(tenantId, dto.tahunMasuk ?? new Date().getFullYear()));
+        (await this.buatNisBerikutnya(tenantId, tahunMasuk));
       try {
         return await this.prisma.santri.create({
           data: {
@@ -135,7 +147,7 @@ export class SantriService {
             kelasId: dto.kelasId,
             asrama: dto.asrama,
             waliId: dto.waliId,
-            tahunMasuk: dto.tahunMasuk ?? new Date().getFullYear(),
+            tahunMasuk,
           },
         });
       } catch (e: any) {

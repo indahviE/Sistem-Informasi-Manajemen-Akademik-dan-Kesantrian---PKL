@@ -220,6 +220,17 @@ export class PpdbService {
     return { ...updated, message: 'Status pendaftaran diperbarui.' };
   }
 
+  /** Tahun awal tahun ajaran aktif, mis. "2025/2026" -> 2025. */
+  private async tahunAwalAktif(tenantId: string): Promise<number> {
+    const ta = await this.prisma.tahunAjaran.findFirst({
+      where: { tenantId, aktif: true },
+      select: { nama: true },
+      orderBy: { nama: 'desc' },
+    });
+    const match = /^(\d{4})/.exec(ta?.nama ?? '');
+    return match ? Number(match[1]) : new Date().getFullYear();
+  }
+
   private async createSantriDariPendaftaran(p: {
     id: string;
     tenantId: string;
@@ -227,7 +238,7 @@ export class PpdbService {
     jenisKelamin: string;
     tanggalLahir?: Date | null;
   }, kelasId?: string) {
-    const tahun = new Date().getFullYear();
+    const tahun = await this.tahunAwalAktif(p.tenantId);
     const prefix = String(tahun);
     const pola = new RegExp(`^${prefix}\\d{4}$`);
     const rows = await this.prisma.santri.findMany({

@@ -350,12 +350,13 @@ class WaliEmpty extends StatelessWidget {
           Container(
             width: 54,
             height: 54,
+            alignment: Alignment.center,
             decoration: BoxDecoration(
               color: WU.goldSurface,
               shape: BoxShape.circle,
               border: Border.all(color: WU.gold.withOpacity(0.35)),
             ),
-            child: Icon(icon, size: 26, color: WU.gold),
+            child: Center(child: Icon(icon, size: 26, color: WU.gold)),
           ),
           const SizedBox(height: 12),
           Text(

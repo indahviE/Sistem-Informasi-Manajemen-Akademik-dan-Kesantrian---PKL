@@ -56,6 +56,12 @@ String labelTahunAjaran(String? aktifNama, [DateTime? tanggal]) {
   return tahunAjaranDariTanggal(tanggal);
 }
 
+/// Tahun awal dari nama tahun ajaran, mis. "2025/2026" -> 2025.
+int? tahunAwalTahunAjaran(String? nama) {
+  final m = RegExp(r'^(\d{4})').firstMatch(nama?.trim() ?? '');
+  return m == null ? null : int.parse(m.group(1)!);
+}
+
 /// Juli-Desember = Ganjil, Januari-Juni = Genap.
 String semesterBerjalan([DateTime? tanggal]) {
   final t = tanggal ?? DateTime.now();

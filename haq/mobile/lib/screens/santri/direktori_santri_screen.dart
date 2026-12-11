@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/api_client.dart';
 import '../../services/app_scope.dart';
+import '../../services/tahun_ajaran.dart';
 import 'santri_ui.dart';
 import 'santri_detail_screen.dart';
 import '../notifikasi/notifikasi_screen.dart';
@@ -56,25 +57,53 @@ class _DT {
   static final _font = 'Nunito';
 
   static final headlineSm = TextStyle(
-    fontFamily: _font, fontSize: 18, fontWeight: FontWeight.w700, height: 24 / 18, color: _DC.primaryContainer,
+    fontFamily: _font,
+    fontSize: 18,
+    fontWeight: FontWeight.w700,
+    height: 24 / 18,
+    color: _DC.primaryContainer,
   );
   static final headlineXs = TextStyle(
-    fontFamily: _font, fontSize: 13, fontWeight: FontWeight.w800, height: 16 / 13, color: _DC.onSurface,
+    fontFamily: _font,
+    fontSize: 13,
+    fontWeight: FontWeight.w800,
+    height: 16 / 13,
+    color: _DC.onSurface,
   );
   static final bodyMd = TextStyle(
-    fontFamily: _font, fontSize: 14, fontWeight: FontWeight.w400, height: 20 / 14, color: _DC.onSurfaceVariant,
+    fontFamily: _font,
+    fontSize: 14,
+    fontWeight: FontWeight.w400,
+    height: 20 / 14,
+    color: _DC.onSurfaceVariant,
   );
   static final bodySm = TextStyle(
-    fontFamily: _font, fontSize: 12.5, fontWeight: FontWeight.w400, height: 18 / 12.5, color: _DC.onSurfaceVariant,
+    fontFamily: _font,
+    fontSize: 12.5,
+    fontWeight: FontWeight.w400,
+    height: 18 / 12.5,
+    color: _DC.onSurfaceVariant,
   );
   static final labelLg = TextStyle(
-    fontFamily: _font, fontSize: 14, fontWeight: FontWeight.w700, height: 20 / 14, color: _DC.onSurface,
+    fontFamily: _font,
+    fontSize: 14,
+    fontWeight: FontWeight.w700,
+    height: 20 / 14,
+    color: _DC.onSurface,
   );
   static final labelMd = TextStyle(
-    fontFamily: _font, fontSize: 12, fontWeight: FontWeight.w700, height: 16 / 12, color: _DC.onSurfaceVariant,
+    fontFamily: _font,
+    fontSize: 12,
+    fontWeight: FontWeight.w700,
+    height: 16 / 12,
+    color: _DC.onSurfaceVariant,
   );
   static final labelSm = TextStyle(
-    fontFamily: _font, fontSize: 11, fontWeight: FontWeight.w700, height: 14 / 11, color: _DC.onSurfaceVariant,
+    fontFamily: _font,
+    fontSize: 11,
+    fontWeight: FontWeight.w700,
+    height: 14 / 11,
+    color: _DC.onSurfaceVariant,
   );
 }
 
@@ -107,7 +136,11 @@ class _SantriItem {
   });
 
   String get initials {
-    final parts = nama.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+    final parts = nama
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((e) => e.isNotEmpty)
+        .toList();
     if (parts.isEmpty) return '?';
     if (parts.length == 1) {
       return parts[0].substring(0, parts[0].length >= 2 ? 2 : 1).toUpperCase();
@@ -169,7 +202,9 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
       final data = await api.get(ApiUrl.santri, query: {'perPage': '100'});
       // Endpoint bisa mengembalikan List langsung, atau Map berpaginasi
       // { items: [...], ... }. Tangani keduanya.
-      final rawList = data is List ? data : ((data as Map)['items'] as List? ?? []);
+      final rawList = data is List
+          ? data
+          : ((data as Map)['items'] as List? ?? []);
       final list = rawList.map((e) {
         final m = (e as Map).cast<String, dynamic>();
         final asrama = (m['asrama'] as String?)?.trim();
@@ -177,7 +212,9 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
           id: m['id'] as String,
           nama: (m['nama'] as String?) ?? '-',
           nis: (m['nis'] as String?) ?? '-',
-          kamar: (asrama != null && asrama.isNotEmpty) ? asrama : 'Belum diatur',
+          kamar: (asrama != null && asrama.isNotEmpty)
+              ? asrama
+              : 'Belum diatur',
         );
       }).toList();
       list.sort((a, b) => a.nama.compareTo(b.nama));
@@ -187,28 +224,33 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
         _loading = false;
       });
     } on ApiException catch (e) {
-      if (mounted) setState(() {
-        _error = e.message;
-        _loading = false;
-      });
+      if (mounted)
+        setState(() {
+          _error = e.message;
+          _loading = false;
+        });
     } catch (e) {
-      if (mounted) setState(() {
-        _error = 'Gagal memuat data santri: $e';
-        _loading = false;
-      });
+      if (mounted)
+        setState(() {
+          _error = 'Gagal memuat data santri: $e';
+          _loading = false;
+        });
     }
   }
 
   void _bukaDetail(_SantriItem santri) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => SantriDetailScreen(santriId: santri.id)),
+      MaterialPageRoute(
+        builder: (_) => SantriDetailScreen(santriId: santri.id),
+      ),
     );
   }
 
   void _notAvailable() {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('Fitur ini akan segera tersedia.')));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Fitur ini akan segera tersedia.')));
   }
 
   Future<void> _editKamarSantri(_SantriItem santri) async {
@@ -231,32 +273,46 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Batal')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Simpan')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Simpan'),
+          ),
         ],
       ),
     );
     if (ok != true) return;
-    
+
     final newKamar = kamarCtrl.text.trim();
     if (newKamar.isEmpty) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Kamar tidak boleh kosong.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Kamar tidak boleh kosong.')));
       return;
     }
-    
+
     try {
       final api = AppScope.of(context).api;
       await api.patch('${ApiUrl.santri}/${santri.id}', {'asrama': newKamar});
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Kamar berhasil diubah.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Kamar berhasil diubah.')));
       _load(showSpinner: false);
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal mengubah kamar.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Gagal mengubah kamar.')));
     }
   }
 
@@ -272,10 +328,10 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
       }
     }
     if (nums.isEmpty) return ['Semua Kamar'];
-    
+
     final sorted = nums.toList()..sort();
     final ranges = <String>['Semua Kamar'];
-    
+
     int? rangeStart;
     int? rangeLast;
     for (final n in sorted) {
@@ -298,10 +354,11 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
 
   List<_SantriItem> get _filtered {
     return _all.where((s) {
-      final matchQuery = _query.isEmpty ||
+      final matchQuery =
+          _query.isEmpty ||
           s.nama.toLowerCase().contains(_query) ||
           s.nis.toLowerCase().contains(_query);
-      
+
       // Handle room range filter (e.g. "Kamar 1-10")
       bool matchRoom = _roomFilter == 'Semua Kamar';
       if (!matchRoom && _roomFilter.startsWith('Kamar ')) {
@@ -316,13 +373,14 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
           }
         }
       }
-      
+
       final matchStatus = _statusFilter == 'Semua' || s.status == _statusFilter;
       return matchQuery && matchRoom && matchStatus;
     }).toList();
   }
 
-  int _countStatus(String status) => _all.where((e) => e.status == status).length;
+  int _countStatus(String status) =>
+      _all.where((e) => e.status == status).length;
 
   /// Badge blok di kanan ringkasan — diambil dari huruf sebelum tanda "-" pada
   /// kamar yang paling sering muncul (mis. "C-04" -> blok "C"). Kalau datanya
@@ -385,11 +443,11 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
                       child: _loading
                           ? Center(child: CircularProgressIndicator())
                           : _error != null
-                              ? _buildErrorView()
-                              : RefreshIndicator(
-                                  onRefresh: () => _load(showSpinner: false),
-                                  child: _buildContent(),
-                                ),
+                          ? _buildErrorView()
+                          : RefreshIndicator(
+                              onRefresh: () => _load(showSpinner: false),
+                              child: _buildContent(),
+                            ),
                     ),
                   ],
                 ),
@@ -402,8 +460,13 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
                     backgroundColor: _DC.primaryContainer,
                     foregroundColor: Colors.white,
                     icon: Icon(Icons.person_add_alt_1),
-                    label: Text('Tambah Santri',
-                        style: TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w700)),
+                    label: Text(
+                      'Tambah Santri',
+                      style: TextStyle(
+                        fontFamily: 'Nunito',
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -440,7 +503,13 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
       padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
       decoration: BoxDecoration(
         color: _DC.background,
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 8, offset: const Offset(0, 1))],
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 1),
+          ),
+        ],
       ),
       child: Row(
         children: [
@@ -458,19 +527,39 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(children: [
-                  const Text('Direktori Santri',
+                Row(
+                  children: [
+                    const Text(
+                      'Direktori Santri',
                       style: TextStyle(
-                          fontFamily: 'Nunito', fontSize: 19, fontWeight: FontWeight.w800, color: Color(0xFF1B1C1A))),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                    decoration: BoxDecoration(color: _DC.primary, borderRadius: BorderRadius.circular(999)),
-                    child: Text('${_all.length} Santri',
+                        fontFamily: 'Nunito',
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF1B1C1A),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _DC.primary,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '${_all.length} Santri',
                         style: const TextStyle(
-                            fontFamily: 'Nunito', fontSize: 10.5, fontWeight: FontWeight.w800, color: Colors.white)),
-                  ),
-                ]),
+                          fontFamily: 'Nunito',
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 1),
                 Text(widget.subtitle, style: _DT.labelSm),
               ],
@@ -497,7 +586,13 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
             decoration: BoxDecoration(
               color: _DC.surfaceContainerLowest,
               borderRadius: BorderRadius.circular(14),
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 4, offset: Offset(0, 1))],
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.04),
+                  blurRadius: 4,
+                  offset: Offset(0, 1),
+                ),
+              ],
             ),
             child: TextField(
               controller: _searchCtrl,
@@ -508,11 +603,19 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
                 contentPadding: EdgeInsets.symmetric(vertical: 12),
                 hintText: 'Cari nama atau NIS santri...',
                 hintStyle: _DT.bodyMd,
-                prefixIcon: Icon(Icons.search, size: 20, color: _DC.onSurfaceVariant),
+                prefixIcon: Icon(
+                  Icons.search,
+                  size: 20,
+                  color: _DC.onSurfaceVariant,
+                ),
                 suffixIcon: _query.isEmpty
                     ? null
                     : IconButton(
-                        icon: Icon(Icons.close, size: 16, color: _DC.onSurfaceVariant),
+                        icon: Icon(
+                          Icons.close,
+                          size: 16,
+                          color: _DC.onSurfaceVariant,
+                        ),
                         onPressed: () => _searchCtrl.clear(),
                       ),
               ),
@@ -545,9 +648,17 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
               children: [
                 _statusChip('Semua', _all.length),
                 SizedBox(width: 6),
-                _statusChip('Hadir', _countStatus('Hadir'), dot: _DC.primaryFixedDim),
+                _statusChip(
+                  'Hadir',
+                  _countStatus('Hadir'),
+                  dot: _DC.primaryFixedDim,
+                ),
                 SizedBox(width: 6),
-                _statusChip('Izin', _countStatus('Izin'), dot: _DC.secondaryFixed),
+                _statusChip(
+                  'Izin',
+                  _countStatus('Izin'),
+                  dot: _DC.secondaryFixed,
+                ),
                 SizedBox(width: 6),
                 _statusChip('Sakit', _countStatus('Sakit'), dot: _DC.error),
               ],
@@ -566,13 +677,22 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
                     Expanded(
                       child: RichText(
                         overflow: TextOverflow.ellipsis,
-                        text: TextSpan(style: _DT.labelSm, children: [
-                          TextSpan(text: 'Menampilkan '),
-                          TextSpan(
+                        text: TextSpan(
+                          style: _DT.labelSm,
+                          children: [
+                            TextSpan(text: 'Menampilkan '),
+                            TextSpan(
                               text: '${_filtered.length} Santri ',
-                              style: TextStyle(fontFamily: 'Nunito', fontSize: 11, fontWeight: FontWeight.w800, color: _DC.primaryContainer)),
-                          TextSpan(text: 'Asuhan'),
-                        ]),
+                              style: TextStyle(
+                                fontFamily: 'Nunito',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: _DC.primaryContainer,
+                              ),
+                            ),
+                            TextSpan(text: 'Asuhan'),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -580,8 +700,17 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
               ),
               Container(
                 padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: _DC.secondaryFixed.withOpacity(0.5), borderRadius: BorderRadius.circular(999)),
-                child: Text(_blokBadge, style: _DT.labelSm.copyWith(color: _DC.secondary, fontWeight: FontWeight.w800)),
+                decoration: BoxDecoration(
+                  color: _DC.secondaryFixed.withOpacity(0.5),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  _blokBadge,
+                  style: _DT.labelSm.copyWith(
+                    color: _DC.secondary,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
               ),
             ],
           ),
@@ -590,7 +719,11 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
     );
   }
 
-  Widget _chip({required String label, required bool selected, required VoidCallback onTap}) {
+  Widget _chip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(999),
@@ -599,10 +732,17 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
         decoration: BoxDecoration(
           color: selected ? _DC.primaryContainer : _DC.surfaceContainerLowest,
           borderRadius: BorderRadius.circular(999),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 3)],
+          boxShadow: [
+            BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 3),
+          ],
         ),
         alignment: Alignment.center,
-        child: Text(label, style: _DT.labelMd.copyWith(color: selected ? Colors.white : _DC.onSurfaceVariant)),
+        child: Text(
+          label,
+          style: _DT.labelMd.copyWith(
+            color: selected ? Colors.white : _DC.onSurfaceVariant,
+          ),
+        ),
       ),
     );
   }
@@ -615,24 +755,45 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: selected ? _DC.surfaceContainerHighest : _DC.surfaceContainerLowest,
+          color: selected
+              ? _DC.surfaceContainerHighest
+              : _DC.surfaceContainerLowest,
           borderRadius: BorderRadius.circular(999),
-          border: selected ? Border.all(color: _DC.primaryContainer, width: 1.4) : null,
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 3)],
+          border: selected
+              ? Border.all(color: _DC.primaryContainer, width: 1.4)
+              : null,
+          boxShadow: [
+            BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 3),
+          ],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (dot != null) ...[
-              Container(width: 7, height: 7, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+              ),
               SizedBox(width: 5),
             ],
             Text(label, style: _DT.labelSm.copyWith(color: _DC.onSurface)),
             SizedBox(width: 5),
             Container(
               padding: EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(color: _DC.surfaceContainerLow, borderRadius: BorderRadius.circular(999)),
-              child: Text('$count', style: TextStyle(fontFamily: 'Nunito', fontSize: 9.5, fontWeight: FontWeight.w800, color: _DC.onSurface)),
+              decoration: BoxDecoration(
+                color: _DC.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                '$count',
+                style: TextStyle(
+                  fontFamily: 'Nunito',
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w800,
+                  color: _DC.onSurface,
+                ),
+              ),
             ),
           ],
         ),
@@ -676,12 +837,23 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
       child: Column(
         children: [
           Container(
-            width: 64, height: 64,
-            decoration: BoxDecoration(color: _DC.surfaceContainerHigh, shape: BoxShape.circle),
-            child: Icon(Icons.person_search, size: 30, color: _DC.onSurfaceVariant),
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: _DC.surfaceContainerHigh,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.person_search,
+              size: 30,
+              color: _DC.onSurfaceVariant,
+            ),
           ),
           SizedBox(height: 12),
-          Text(_all.isEmpty ? 'Belum Ada Santri' : 'Santri Tidak Ditemukan', style: _DT.headlineSm.copyWith(fontSize: 16)),
+          Text(
+            _all.isEmpty ? 'Belum Ada Santri' : 'Santri Tidak Ditemukan',
+            style: _DT.headlineSm.copyWith(fontSize: 16),
+          ),
           SizedBox(height: 4),
           Padding(
             padding: EdgeInsets.symmetric(horizontal: 24),
@@ -698,7 +870,9 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: _DC.primaryContainer,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
               ),
               onPressed: () => setState(() {
                 _searchCtrl.clear();
@@ -716,21 +890,35 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
   Widget _buildTipsCard() {
     return Container(
       padding: EdgeInsets.all(14),
-      decoration: BoxDecoration(color: _DC.surfaceContainerLow, borderRadius: BorderRadius.circular(16)),
+      decoration: BoxDecoration(
+        color: _DC.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(16),
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 32, height: 32,
-            decoration: BoxDecoration(color: _DC.secondary.withOpacity(0.15), shape: BoxShape.circle),
-            child: Icon(Icons.lightbulb_outline, size: 17, color: _DC.secondary),
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: _DC.secondary.withOpacity(0.15),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.lightbulb_outline,
+              size: 17,
+              color: _DC.secondary,
+            ),
           ),
           SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Pedoman Musyrif', style: _DT.labelLg.copyWith(color: _DC.primaryContainer)),
+                Text(
+                  'Pedoman Musyrif',
+                  style: _DT.labelLg.copyWith(color: _DC.primaryContainer),
+                ),
                 SizedBox(height: 2),
                 Text(
                   'Ketuk kartu santri untuk membuka menu pembinaan harian: perizinan malam, pantau takzir, input kesehatan, dan rekap wali.',
@@ -757,49 +945,99 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
           color: _DC.surfaceContainerLowest,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: _DC.surfaceContainerHighest, width: 1),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 6, offset: Offset(0, 2))],
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.04),
+              blurRadius: 6,
+              offset: Offset(0, 2),
+            ),
+          ],
         ),
         child: Column(
           children: [
             Container(
-              width: 56, height: 56,
+              width: 56,
+              height: 56,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(16),
                 gradient: LinearGradient(
-                  begin: Alignment.topLeft, end: Alignment.bottomRight,
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                   colors: [_DC.primaryContainer, _DC.primary],
                 ),
               ),
               alignment: Alignment.center,
-              child: Text(s.initials, style: TextStyle(fontFamily: 'Nunito', fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white)),
+              child: Text(
+                s.initials,
+                style: TextStyle(
+                  fontFamily: 'Nunito',
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
             ),
             SizedBox(height: 8),
-            Text(s.nama, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: _DT.headlineXs),
+            Text(
+              s.nama,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: _DT.headlineXs,
+            ),
             SizedBox(height: 2),
             Text('NIS ${s.nis}', style: _DT.labelSm.copyWith(fontSize: 10.5)),
             SizedBox(height: 6),
             Container(
               padding: EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-              decoration: BoxDecoration(color: _DC.primaryFixed, borderRadius: BorderRadius.circular(999)),
-              child: Text(s.kamar, style: _DT.labelSm.copyWith(color: _DC.onPrimaryFixedVariant, fontSize: 10.5)),
+              decoration: BoxDecoration(
+                color: _DC.primaryFixed,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                s.kamar,
+                style: _DT.labelSm.copyWith(
+                  color: _DC.onPrimaryFixedVariant,
+                  fontSize: 10.5,
+                ),
+              ),
             ),
             SizedBox(height: 6),
             Wrap(
               alignment: WrapAlignment.center,
-              spacing: 5, runSpacing: 4,
+              spacing: 5,
+              runSpacing: 4,
               children: [
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(color: _statusBg(s.status), borderRadius: BorderRadius.circular(999)),
-                  child: Text(s.status,
-                      style: TextStyle(fontFamily: 'Nunito', fontSize: 9.5, fontWeight: FontWeight.w800, color: _statusFg(s.status))),
+                  decoration: BoxDecoration(
+                    color: _statusBg(s.status),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    s.status,
+                    style: TextStyle(
+                      fontFamily: 'Nunito',
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                      color: _statusFg(s.status),
+                    ),
+                  ),
                 ),
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                  decoration: BoxDecoration(color: _DC.surfaceContainerHigh, borderRadius: BorderRadius.circular(999)),
+                  decoration: BoxDecoration(
+                    color: _DC.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
                   child: Text(
                     s.poin > 0 ? '${s.poin}P' : (s.statusNote ?? '0 Poin'),
-                    style: TextStyle(fontFamily: 'Nunito', fontSize: 9.5, fontWeight: FontWeight.w700, color: _DC.onSurfaceVariant),
+                    style: TextStyle(
+                      fontFamily: 'Nunito',
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                      color: _DC.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
@@ -808,12 +1046,25 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
             Container(
               width: double.infinity,
               padding: EdgeInsets.symmetric(vertical: 6),
-              decoration: BoxDecoration(color: _DC.surfaceContainerLow, borderRadius: BorderRadius.circular(10)),
+              decoration: BoxDecoration(
+                color: _DC.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(10),
+              ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text('Kelola Santri', style: _DT.labelSm.copyWith(color: _DC.primaryContainer, fontWeight: FontWeight.w800)),
-                  Icon(Icons.expand_more, size: 15, color: _DC.primaryContainer),
+                  Text(
+                    'Kelola Santri',
+                    style: _DT.labelSm.copyWith(
+                      color: _DC.primaryContainer,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Icon(
+                    Icons.expand_more,
+                    size: 15,
+                    color: _DC.primaryContainer,
+                  ),
                 ],
               ),
             ),
@@ -836,10 +1087,22 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
         statusBg: _statusBg(s.status),
         statusFg: _statusFg(s.status),
         onDetail: () => _bukaDetail(s),
-        onPelanggaran: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PelanggaranScreen())),
-        onIzin: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PerizinanScreen())),
-        onKesehatan: () => Navigator.push(context, MaterialPageRoute(builder: (_) => KesehatanScreen())),
-        onKunjungan: () => Navigator.push(context, MaterialPageRoute(builder: (_) => KunjunganScreen())),
+        onPelanggaran: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => PelanggaranScreen()),
+        ),
+        onIzin: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => PerizinanScreen()),
+        ),
+        onKesehatan: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => KesehatanScreen()),
+        ),
+        onKunjungan: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => KunjunganScreen()),
+        ),
         onKelolaKamar: () => _editKamarSantri(s),
       ),
     );
@@ -849,10 +1112,14 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
   // 6. Dialog tambah santri
   // ---------------------------------------------------------------------
   Future<void> _tambahSantriDialog() async {
+    final api = AppScope.of(context).api;
+    final taAktif = await tahunAjaranAktifNama(api);
+    if (!mounted) return;
+    final tahunDefault = tahunAwalTahunAjaran(taAktif) ?? DateTime.now().year;
     final nama = TextEditingController();
     final nis = TextEditingController();
     final kamar = TextEditingController();
-    final tahunMasuk = TextEditingController(text: '${DateTime.now().year}');
+    final tahunMasuk = TextEditingController(text: '$tahunDefault');
     String jenisKelamin = 'L';
 
     final ok = await showDialog<bool>(
@@ -865,9 +1132,15 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextField(controller: nama, decoration: InputDecoration(labelText: 'Nama Lengkap')),
+                TextField(
+                  controller: nama,
+                  decoration: InputDecoration(labelText: 'Nama Lengkap'),
+                ),
                 SizedBox(height: 8),
-                TextField(controller: nis, decoration: InputDecoration(labelText: 'NIS')),
+                TextField(
+                  controller: nis,
+                  decoration: InputDecoration(labelText: 'NIS'),
+                ),
                 SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   value: jenisKelamin,
@@ -876,45 +1149,68 @@ class _DirektoriSantriScreenState extends State<DirektoriSantriScreen> {
                     DropdownMenuItem(value: 'L', child: Text('Laki-laki')),
                     DropdownMenuItem(value: 'P', child: Text('Perempuan')),
                   ],
-                  onChanged: (v) => setSt(() => jenisKelamin = v ?? jenisKelamin),
+                  onChanged: (v) =>
+                      setSt(() => jenisKelamin = v ?? jenisKelamin),
                 ),
                 SizedBox(height: 8),
-                TextField(controller: kamar, decoration: InputDecoration(labelText: 'Kamar / Asrama (mis. C-04)')),
+                TextField(
+                  controller: kamar,
+                  decoration: InputDecoration(
+                    labelText: 'Kamar / Asrama (mis. C-04)',
+                  ),
+                ),
                 SizedBox(height: 8),
-                TextField(controller: tahunMasuk, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: 'Tahun Masuk')),
+                TextField(
+                  controller: tahunMasuk,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(labelText: 'Tahun Masuk'),
+                ),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: Text('Batal')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Simpan')),
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text('Simpan'),
+            ),
           ],
         ),
       ),
     );
     if (ok != true) return;
     if (nama.text.trim().isEmpty || nis.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Nama dan NIS wajib diisi.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Nama dan NIS wajib diisi.')));
       return;
     }
     try {
-      final api = AppScope.of(context).api;
       await api.post(ApiUrl.santri, {
         'nama': nama.text.trim(),
         'nis': nis.text.trim(),
         'jenisKelamin': jenisKelamin,
         'asrama': kamar.text.trim().isEmpty ? null : kamar.text.trim(),
-        'tahunMasuk': int.tryParse(tahunMasuk.text.trim()) ?? DateTime.now().year,
+        'tahunMasuk': int.tryParse(tahunMasuk.text.trim()) ?? tahunDefault,
       });
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Santri berhasil ditambahkan.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Santri berhasil ditambahkan.')));
       _load(showSpinner: false);
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal menambahkan santri.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Gagal menambahkan santri.')));
     }
   }
 }
@@ -958,33 +1254,75 @@ class _KelolaSantriSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(height: 10),
-            Container(width: 44, height: 5, decoration: BoxDecoration(color: _DC.surfaceContainerHighest, borderRadius: BorderRadius.circular(999))),
+            Container(
+              width: 44,
+              height: 5,
+              decoration: BoxDecoration(
+                color: _DC.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
             SizedBox(height: 12),
             Padding(
               padding: EdgeInsets.symmetric(horizontal: 16),
               child: Row(
                 children: [
                   Container(
-                    width: 48, height: 48,
+                    width: 48,
+                    height: 48,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(14),
-                      gradient: LinearGradient(colors: [_DC.primaryContainer, _DC.primary]),
+                      gradient: LinearGradient(
+                        colors: [_DC.primaryContainer, _DC.primary],
+                      ),
                     ),
                     alignment: Alignment.center,
-                    child: Text(santri.initials, style: TextStyle(fontFamily: 'Nunito', fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
+                    child: Text(
+                      santri.initials,
+                      style: TextStyle(
+                        fontFamily: 'Nunito',
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
                   SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(santri.nama, maxLines: 1, overflow: TextOverflow.ellipsis, style: _DT.headlineSm.copyWith(fontSize: 15)),
-                        Text('NIS ${santri.nis} • ${santri.kamar}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _DT.labelSm),
+                        Text(
+                          santri.nama,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _DT.headlineSm.copyWith(fontSize: 15),
+                        ),
+                        Text(
+                          'NIS ${santri.nis} • ${santri.kamar}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _DT.labelSm,
+                        ),
                         SizedBox(height: 4),
                         Container(
-                          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(color: statusBg, borderRadius: BorderRadius.circular(999)),
-                          child: Text(santri.status, style: TextStyle(fontFamily: 'Nunito', fontSize: 10, fontWeight: FontWeight.w800, color: statusFg)),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: statusBg,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            santri.status,
+                            style: TextStyle(
+                              fontFamily: 'Nunito',
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: statusFg,
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -1002,18 +1340,60 @@ class _KelolaSantriSheet extends StatelessWidget {
               padding: EdgeInsets.fromLTRB(12, 0, 12, 4),
               child: Column(
                 children: [
-                  _action(context, Icons.badge, 'Lihat Detail Santri', 'Biodata, riwayat akademik & rekam jejak',
-                      _DC.primaryFixed, _DC.primaryContainer, onDetail),
-                  _action(context, Icons.gavel, 'Input Pelanggaran', 'Catat indisipliner & tambah poin takzir',
-                      _DC.errorContainer, _DC.error, onPelanggaran),
-                  _action(context, Icons.logout, 'Ajukan Izin', 'Buat surat izin keluar atau pulang',
-                      _DC.secondaryFixed, _DC.onSecondaryFixed, onIzin),
-                  _action(context, Icons.health_and_safety, 'Catat Kesehatan', 'Periksa keluhan di Poskestren',
-                      _DC.primaryFixedDim, _DC.primaryContainer, onKesehatan),
-                  _action(context, Icons.meeting_room, 'Kelola Kamar', 'Ubah nomor kamar santri',
-                      _DC.secondaryFixed, _DC.secondary, onKelolaKamar),
-                  _action(context, Icons.diversity_1, 'Log Kunjungan Wali', 'Catat kedatangan orang tua atau tamu',
-                      _DC.surfaceContainerHighest, _DC.onSurface, onKunjungan),
+                  _action(
+                    context,
+                    Icons.badge,
+                    'Lihat Detail Santri',
+                    'Biodata, riwayat akademik & rekam jejak',
+                    _DC.primaryFixed,
+                    _DC.primaryContainer,
+                    onDetail,
+                  ),
+                  _action(
+                    context,
+                    Icons.gavel,
+                    'Input Pelanggaran',
+                    'Catat indisipliner & tambah poin takzir',
+                    _DC.errorContainer,
+                    _DC.error,
+                    onPelanggaran,
+                  ),
+                  _action(
+                    context,
+                    Icons.logout,
+                    'Ajukan Izin',
+                    'Buat surat izin keluar atau pulang',
+                    _DC.secondaryFixed,
+                    _DC.onSecondaryFixed,
+                    onIzin,
+                  ),
+                  _action(
+                    context,
+                    Icons.health_and_safety,
+                    'Catat Kesehatan',
+                    'Periksa keluhan di Poskestren',
+                    _DC.primaryFixedDim,
+                    _DC.primaryContainer,
+                    onKesehatan,
+                  ),
+                  _action(
+                    context,
+                    Icons.meeting_room,
+                    'Kelola Kamar',
+                    'Ubah nomor kamar santri',
+                    _DC.secondaryFixed,
+                    _DC.secondary,
+                    onKelolaKamar,
+                  ),
+                  _action(
+                    context,
+                    Icons.diversity_1,
+                    'Log Kunjungan Wali',
+                    'Catat kedatangan orang tua atau tamu',
+                    _DC.surfaceContainerHighest,
+                    _DC.onSurface,
+                    onKunjungan,
+                  ),
                 ],
               ),
             ),
@@ -1027,9 +1407,18 @@ class _KelolaSantriSheet extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     backgroundColor: _DC.surfaceContainerHigh,
                     side: BorderSide.none,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                   ),
-                  child: Text('Tutup', style: TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w700, color: _DC.onSurface)),
+                  child: Text(
+                    'Tutup',
+                    style: TextStyle(
+                      fontFamily: 'Nunito',
+                      fontWeight: FontWeight.w700,
+                      color: _DC.onSurface,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1039,7 +1428,15 @@ class _KelolaSantriSheet extends StatelessWidget {
     );
   }
 
-  Widget _action(BuildContext context, IconData icon, String title, String subtitle, Color iconBg, Color iconFg, VoidCallback onTap) {
+  Widget _action(
+    BuildContext context,
+    IconData icon,
+    String title,
+    String subtitle,
+    Color iconBg,
+    Color iconFg,
+    VoidCallback onTap,
+  ) {
     return InkWell(
       borderRadius: BorderRadius.circular(16),
       onTap: () {
@@ -1051,8 +1448,12 @@ class _KelolaSantriSheet extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: 40, height: 40,
-              decoration: BoxDecoration(color: iconBg, borderRadius: BorderRadius.circular(12)),
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: iconBg,
+                borderRadius: BorderRadius.circular(12),
+              ),
               child: Icon(icon, size: 20, color: iconFg),
             ),
             SizedBox(width: 12),
@@ -1061,7 +1462,12 @@ class _KelolaSantriSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(title, style: _DT.labelLg.copyWith(fontSize: 14)),
-                  Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: _DT.bodySm.copyWith(fontSize: 11.5)),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _DT.bodySm.copyWith(fontSize: 11.5),
+                  ),
                 ],
               ),
             ),

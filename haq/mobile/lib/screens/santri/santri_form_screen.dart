@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../services/api_client.dart';
 import '../../services/app_scope.dart';
+import '../../services/tahun_ajaran.dart';
 import 'santri_ui.dart';
 
 class _Opt {
@@ -78,9 +79,12 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
       final api = AppScope.of(context).api;
       final k = await api.get(ApiUrl.kelas);
       final w = await api.get(ApiUrl.wali);
+      final taAktif = await tahunAjaranAktifNama(api);
       if (!mounted) return;
       List<Map<String, dynamic>> toList(dynamic res) {
-        final raw = res is List ? res : (res is Map ? (res['items'] ?? res['data']) : null);
+        final raw = res is List
+            ? res
+            : (res is Map ? (res['items'] ?? res['data']) : null);
         return (raw is List ? raw : const [])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
@@ -91,13 +95,20 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
         _kelas = toList(k);
         _wali = toList(w);
         _loading = false;
+        final awal = tahunAwalTahunAjaran(taAktif);
+        if (!_isEdit &&
+            awal != null &&
+            _tahun.text == '${DateTime.now().year}') {
+          _tahun.text = '$awal';
+        }
       });
     } catch (e) {
       debugPrint('Gagal muat kelas/wali: $e');
       if (mounted) {
         setState(() {
           _loading = false;
-          _error = 'Daftar kelas & wali gagal dimuat. Kamu tetap bisa menyimpan tanpa keduanya.';
+          _error =
+              'Daftar kelas & wali gagal dimuat. Kamu tetap bisa menyimpan tanpa keduanya.';
         });
       }
     }
@@ -120,7 +131,11 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
       final api = AppScope.of(context).api;
       final tgl = _tglLahir == null
           ? null
-          : DateTime.utc(_tglLahir!.year, _tglLahir!.month, _tglLahir!.day).toIso8601String();
+          : DateTime.utc(
+              _tglLahir!.year,
+              _tglLahir!.month,
+              _tglLahir!.day,
+            ).toIso8601String();
       final asrama = _asrama.text.trim().isEmpty ? null : _asrama.text.trim();
 
       if (_isEdit) {
@@ -194,13 +209,23 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
             Icon(Icons.cake_outlined, size: 19, color: SC.primary),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(label,
-                  style: sty(14, FontWeight.w600, t == null ? SC.inkMuted : SC.ink)),
+              child: Text(
+                label,
+                style: sty(
+                  14,
+                  FontWeight.w600,
+                  t == null ? SC.inkMuted : SC.ink,
+                ),
+              ),
             ),
             if (t != null)
               GestureDetector(
                 onTap: () => setState(() => _tglLahir = null),
-                child: const Icon(Icons.close_rounded, size: 18, color: SC.inkSecondary),
+                child: const Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: SC.inkSecondary,
+                ),
               ),
           ],
         ),
@@ -220,9 +245,9 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
   // ---------------------------------------------------------------------
   InputDecoration _dec({String? hint, IconData? icon, String? errorText}) {
     OutlineInputBorder b(Color c, [double w = 1]) => OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: c, width: w),
-        );
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: c, width: w),
+    );
     return InputDecoration(
       hintText: hint,
       hintStyle: sty(13.5, FontWeight.w500, SC.inkMuted),
@@ -252,7 +277,11 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
               style: sty(12.5, FontWeight.w700, SC.ink),
               children: [
                 TextSpan(text: label),
-                if (required) TextSpan(text: ' *', style: sty(12.5, FontWeight.w800, SC.errorText)),
+                if (required)
+                  TextSpan(
+                    text: ' *',
+                    style: sty(12.5, FontWeight.w800, SC.errorText),
+                  ),
               ],
             ),
           ),
@@ -290,14 +319,20 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
     return DropdownButtonFormField<String>(
       value: options.any((o) => o.value == value) ? value : options.first.value,
       isExpanded: true,
-      icon: const Icon(Icons.keyboard_arrow_down_rounded, color: SC.inkSecondary),
+      icon: const Icon(
+        Icons.keyboard_arrow_down_rounded,
+        color: SC.inkSecondary,
+      ),
       dropdownColor: SC.surface,
       borderRadius: BorderRadius.circular(14),
       style: sty(14, FontWeight.w600, SC.ink),
       decoration: _dec(icon: icon),
       items: [
         for (final o in options)
-          DropdownMenuItem(value: o.value, child: Text(o.label, overflow: TextOverflow.ellipsis)),
+          DropdownMenuItem(
+            value: o.value,
+            child: Text(o.label, overflow: TextOverflow.ellipsis),
+          ),
       ],
       onChanged: (v) {
         if (v != null) onChanged(v);
@@ -323,8 +358,14 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
             children: [
               Icon(icon, size: 19, color: selected ? SC.gold : SC.inkMuted),
               const SizedBox(width: 7),
-              Text(label,
-                  style: sty(13, FontWeight.w700, selected ? Colors.white : SC.inkSecondary)),
+              Text(
+                label,
+                style: sty(
+                  13,
+                  FontWeight.w700,
+                  selected ? Colors.white : SC.inkSecondary,
+                ),
+              ),
             ],
           ),
         ),
@@ -332,7 +373,12 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
     );
   }
 
-  Widget _card({required String title, required String subtitle, required IconData icon, required List<Widget> children}) {
+  Widget _card({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required List<Widget> children,
+  }) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
@@ -362,7 +408,10 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(title, style: sty(15, FontWeight.w800, SC.ink)),
-                    Text(subtitle, style: sty(11.5, FontWeight.w500, SC.inkSecondary)),
+                    Text(
+                      subtitle,
+                      style: sty(11.5, FontWeight.w500, SC.inkSecondary),
+                    ),
                   ],
                 ),
               ),
@@ -389,10 +438,16 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 1),
-            child: Icon(error ? Icons.error_outline : Icons.info_outline, size: 17, color: fg),
+            child: Icon(
+              error ? Icons.error_outline : Icons.info_outline,
+              size: 17,
+              color: fg,
+            ),
           ),
           const SizedBox(width: 9),
-          Expanded(child: Text(msg, style: sty(12.5, FontWeight.w600, fg, h: 1.4))),
+          Expanded(
+            child: Text(msg, style: sty(12.5, FontWeight.w600, fg, h: 1.4)),
+          ),
         ],
       ),
     );
@@ -421,11 +476,19 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(_isEdit ? 'Edit Santri' : 'Santri Baru',
-                        style: sty(21, FontWeight.w800, Colors.white, h: 1.15)),
+                    Text(
+                      _isEdit ? 'Edit Santri' : 'Santri Baru',
+                      style: sty(21, FontWeight.w800, Colors.white, h: 1.15),
+                    ),
                     const SizedBox(height: 2),
-                    Text('Isi data, pratinjau kartu tampil langsung',
-                        style: sty(12, FontWeight.w500, Colors.white.withOpacity(0.75))),
+                    Text(
+                      'Isi data, pratinjau kartu tampil langsung',
+                      style: sty(
+                        12,
+                        FontWeight.w500,
+                        Colors.white.withOpacity(0.75),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -442,7 +505,13 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
             ),
             child: Row(
               children: [
-                SantriAvatar(name: nama, gender: _jk, size: 56, onDark: true, badge: true),
+                SantriAvatar(
+                  name: nama,
+                  gender: _jk,
+                  size: 56,
+                  onDark: true,
+                  badge: true,
+                ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -452,20 +521,32 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
                         nama.isEmpty ? 'Nama santri' : nama,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: sty(17, FontWeight.w800,
-                            nama.isEmpty ? Colors.white.withOpacity(0.5) : Colors.white),
+                        style: sty(
+                          17,
+                          FontWeight.w800,
+                          nama.isEmpty
+                              ? Colors.white.withOpacity(0.5)
+                              : Colors.white,
+                        ),
                       ),
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 6,
                         runSpacing: 4,
                         children: [
-                          SPill(nis.isEmpty ? 'NIS otomatis' : 'NIS $nis',
-                              icon: Icons.tag_rounded,
-                              bg: Colors.white.withOpacity(0.14),
-                              fg: Colors.white),
+                          SPill(
+                            nis.isEmpty ? 'NIS otomatis' : 'NIS $nis',
+                            icon: Icons.tag_rounded,
+                            bg: Colors.white.withOpacity(0.14),
+                            fg: Colors.white,
+                          ),
                           if (kelas.isNotEmpty)
-                            SPill(kelas, icon: Icons.class_outlined, bg: SC.mint, fg: SC.primary),
+                            SPill(
+                              kelas,
+                              icon: Icons.class_outlined,
+                              bg: SC.mint,
+                              fg: SC.primary,
+                            ),
                         ],
                       ),
                     ],
@@ -511,7 +592,9 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
                 hint: 'Nama lengkap santri',
                 icon: Icons.person_outline,
                 caps: TextCapitalization.words,
-                errorText: _tried && _nama.text.trim().isEmpty ? 'Nama wajib diisi' : null,
+                errorText: _tried && _nama.text.trim().isEmpty
+                    ? 'Nama wajib diisi'
+                    : null,
               ),
             ),
             const SizedBox(height: 14),
@@ -542,9 +625,11 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
                 icon: Icons.class_outlined,
                 options: [
                   const _Opt('', 'Pilih kelas'),
-                  for (final k in _kelas) _Opt(k['id'] as String, k['namaKelas'] as String),
+                  for (final k in _kelas)
+                    _Opt(k['id'] as String, k['namaKelas'] as String),
                 ],
-                onChanged: (v) => setState(() => _kelasId = v.isEmpty ? null : v),
+                onChanged: (v) =>
+                    setState(() => _kelasId = v.isEmpty ? null : v),
               ),
             ),
             const SizedBox(height: 14),
@@ -555,7 +640,11 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
                   flex: 3,
                   child: _labeled(
                     'Asrama (opsional)',
-                    _textField(_asrama, hint: 'Nama asrama', icon: Icons.bed_outlined),
+                    _textField(
+                      _asrama,
+                      hint: 'Nama asrama',
+                      icon: Icons.bed_outlined,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -589,9 +678,11 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
                 icon: Icons.people_outline,
                 options: [
                   const _Opt('', 'Pilih wali'),
-                  for (final w in _wali) _Opt(w['id'] as String, w['nama'] as String),
+                  for (final w in _wali)
+                    _Opt(w['id'] as String, w['nama'] as String),
                 ],
-                onChanged: (v) => setState(() => _waliId = v.isEmpty ? null : v),
+                onChanged: (v) =>
+                    setState(() => _waliId = v.isEmpty ? null : v),
               ),
             ),
           ],
@@ -627,11 +718,16 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
                   ? const SizedBox(
                       height: 18,
                       width: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     )
                   : const Icon(Icons.check_rounded, size: 19, color: SC.gold),
               label: Text(
-                _submitting ? 'Menyimpan...' : (_isEdit ? 'Simpan perubahan' : 'Simpan santri'),
+                _submitting
+                    ? 'Menyimpan...'
+                    : (_isEdit ? 'Simpan perubahan' : 'Simpan santri'),
                 style: sty(14.5, FontWeight.w700, Colors.white),
               ),
             ),
@@ -659,7 +755,8 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
             children: [
               Expanded(
                 child: SingleChildScrollView(
-                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -675,8 +772,14 @@ class _SantriFormScreenState extends State<SantriFormScreen> {
                             ],
                             if (_loading)
                               Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 48),
-                                child: Center(child: CircularProgressIndicator(color: SC.primary)),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 48,
+                                ),
+                                child: Center(
+                                  child: CircularProgressIndicator(
+                                    color: SC.primary,
+                                  ),
+                                ),
                               )
                             else
                               _formCards(),
