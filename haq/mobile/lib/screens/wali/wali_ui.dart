@@ -345,31 +345,34 @@ class WaliEmpty extends StatelessWidget {
     return WaliCard(
       lattice: true,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
-      child: Column(
-        children: [
-          Container(
-            width: 54,
-            height: 54,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: WU.goldSurface,
-              shape: BoxShape.circle,
-              border: Border.all(color: WU.gold.withOpacity(0.35)),
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          children: [
+            Container(
+              width: 54,
+              height: 54,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: WU.goldSurface,
+                shape: BoxShape.circle,
+                border: Border.all(color: WU.gold.withOpacity(0.35)),
+              ),
+              child: Center(child: Icon(icon, size: 26, color: WU.gold)),
             ),
-            child: Center(child: Icon(icon, size: 26, color: WU.gold)),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontFamily: 'Nunito',
-              fontSize: 12.5,
-              height: 1.4,
-              color: WU.inkSecondary,
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontFamily: 'Nunito',
+                fontSize: 12.5,
+                height: 1.4,
+                color: WU.inkSecondary,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
