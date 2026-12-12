@@ -608,7 +608,7 @@ class _KunjunganFormState extends State<_KunjunganForm> {
       await api.post('/kunjungan', {
         'santriId': _santriId,
         'namaWali': wali.isEmpty ? null : wali,
-        'tanggal': _tanggal.toIso8601String(),
+        'tanggal': _tanggal.toUtc().toIso8601String(),
         'catatan': catatan.isEmpty ? null : catatan,
       });
       if (!mounted) return;

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../services/api_client.dart';
 import '../../services/app_scope.dart';
@@ -30,6 +31,8 @@ const List<String> _tindakLanjutOptions = [
   'Tidak ada',
   'Peringatan Lisan',
   'Peringatan Tertulis (SP 1)',
+  'Peringatan Tertulis (SP 2)',
+  'Peringatan Tertulis (SP 3)',
   'Panggilan Orang Tua / Wali',
   'Skorsing Asrama',
 ];
@@ -54,6 +57,35 @@ const _bulanPanjangPelanggaran = [
 const Color _kBorder = Color(0xFFE9E8E2);
 const Color _kRed = Color(0xFFBE123C);
 const Color _kAmber = Color(0xFF92650C);
+
+/// Warna status sanksi (kode dari backend: SP1, SP2, SP3, BERAT).
+Color _sanksiFg(String? kode) {
+  switch (kode) {
+    case 'SP1':
+      return _kAmber;
+    case 'SP2':
+      return const Color(0xFFC2410C);
+    case 'SP3':
+    case 'BERAT':
+      return _kRed;
+    default:
+      return PTheme.primary;
+  }
+}
+
+Color _sanksiBg(String? kode) {
+  switch (kode) {
+    case 'SP1':
+      return const Color(0xFFFEF0CC);
+    case 'SP2':
+      return const Color(0xFFFFEDD5);
+    case 'SP3':
+    case 'BERAT':
+      return const Color(0xFFFFE4E6);
+    default:
+      return const Color(0xFFDDF0E3);
+  }
+}
 
 String _initialsOf(String nama) {
   final parts = nama.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
@@ -385,13 +417,21 @@ class _PelanggaranScreenState extends State<PelanggaranScreen> {
       );
   }
 
-  Future<void> _openInput() async {
+  Future<void> _openInput({String? santriIdAwal}) async {
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _InputPelanggaranDialog(santris: _santris, allPelanggaran: _all),
+      builder: (_) => _InputPelanggaranDialog(
+        santris: _santris,
+        allPelanggaran: _all,
+        initialSantriId: santriIdAwal,
+      ),
     );
     if (result == null) return;
+    // Penanda internal dialog, jangan ikut dikirim ke backend.
+    final tambahLagi = result.remove('tambahLagi') == true;
+    final kodeSebelum = result.remove('sanksiKodeSebelum')?.toString();
+    result.remove('totalSebelum');
     try {
       final api = AppScope.of(context).api;
       await api.post(ApiUrl.pelanggaran, result);
@@ -401,11 +441,32 @@ class _PelanggaranScreenState extends State<PelanggaranScreen> {
       for (final s in _santris) {
         if (s['id'] == result['santriId']) nama = s['nama']?.toString();
       }
-      _toast('Pelanggaran berhasil dicatat',
-          subtitle: '${nama ?? 'Santri'} • +${result['poin']} poin • Wali telah dinotifikasi');
+      // Ambil total poin & sanksi terbaru untuk ditampilkan di notifikasi.
+      var info = '';
+      var naikTingkat = false;
+      try {
+        final r = await api.get('${ApiUrl.pelanggaran}/riwayat/${result['santriId']}');
+        if (r is Map) {
+          final total = (r['totalPoin'] as num?)?.toInt();
+          final sk = r['sanksi'];
+          final kode = sk is Map ? sk['kode']?.toString() : null;
+          final label = sk is Map ? sk['label']?.toString() : null;
+          if (total != null) info += ' • Total $total poin';
+          if (label != null) info += ' • $label';
+          naikTingkat = kode != null && kode != kodeSebelum;
+        }
+      } catch (_) {}
+      if (!mounted) return;
+      _toast(naikTingkat ? 'Pelanggaran dicatat, sanksi naik' : 'Pelanggaran berhasil dicatat',
+          subtitle: '${nama ?? 'Santri'} • +${result['poin']} poin$info');
     } on ApiException catch (e) {
       if (!mounted) return;
       _toast(e.message, error: true);
+      return;
+    }
+    // "Simpan & tambah lagi": buka form baru dengan santri yang sama.
+    if (tambahLagi && mounted) {
+      await _openInput(santriIdAwal: result['santriId']?.toString());
     }
   }
 
@@ -1378,6 +1439,26 @@ class _PelanggaranScreenState extends State<PelanggaranScreen> {
                 row(Icons.fact_check_outlined, 'Tindak Lanjut',
                     (tindakLanjut == null || tindakLanjut.isEmpty) ? 'Tidak ada' : tindakLanjut),
                 const SizedBox(height: 10),
+                if (p['santriId'] != null) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _showRiwayatSantri(context, p['santriId'].toString(), nama);
+                      },
+                      style: OutlinedButton.styleFrom(
+                        side: BorderSide(color: PTheme.primary.withOpacity(0.5)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                      ),
+                      icon: Icon(Icons.history_rounded, size: 18, color: PTheme.primary),
+                      label: Text('Lihat Riwayat & Sanksi Santri',
+                          style: TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800, color: PTheme.primary)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 SizedBox(
                   width: double.infinity,
                   height: 48,
@@ -1404,9 +1485,10 @@ class _PelanggaranScreenState extends State<PelanggaranScreen> {
 // Dialog "Input Pelanggaran"
 // ===========================================================================
 class _InputPelanggaranDialog extends StatefulWidget {
-  const _InputPelanggaranDialog({required this.santris, required this.allPelanggaran});
+  const _InputPelanggaranDialog({required this.santris, required this.allPelanggaran, this.initialSantriId});
   final List<Map<String, dynamic>> santris;
   final List<Map<String, dynamic>> allPelanggaran;
+  final String? initialSantriId;
 
   @override
   State<_InputPelanggaranDialog> createState() => _InputPelanggaranDialogState();
@@ -1421,17 +1503,156 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
   String? _errorSantri;
   String? _errorJenis;
 
+  // Daftar jenis pelanggaran: awalnya bawaan, diganti data server setelah dimuat.
+  List<Map<String, Object>> _jenisList = [for (final j in _jenisPelanggaranPresets) Map<String, Object>.from(j)];
+  bool _formJenisTerbuka = false;
+  bool _savingJenis = false;
+  String? _errorJenisBaru;
+  final _namaJenisCtrl = TextEditingController();
+  final _poinJenisCtrl = TextEditingController();
+
+  // Riwayat santri yang sedang dipilih (total poin & sanksi).
+  Map<String, dynamic>? _riwayat;
+  bool _loadingRiwayat = false;
+
   @override
   void initState() {
     super.initState();
-    _santri = widget.santris.isEmpty ? null : widget.santris.first;
+    if (widget.initialSantriId != null) {
+      for (final s in widget.santris) {
+        if (s['id'] == widget.initialSantriId) _santri = s;
+      }
+    }
+    _santri ??= widget.santris.isEmpty ? null : widget.santris.first;
     _keteranganCtrl.addListener(() => setState(() {}));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _muatJenis();
+      _muatRiwayat();
+    });
   }
 
   @override
   void dispose() {
     _keteranganCtrl.dispose();
+    _namaJenisCtrl.dispose();
+    _poinJenisCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _muatJenis() async {
+    try {
+      final api = AppScope.of(context).api;
+      final res = await api.get('${ApiUrl.pelanggaran}/jenis');
+      final raw = res is List ? res : (res is Map ? (res['items'] ?? res['data']) : null);
+      final list = <Map<String, Object>>[];
+      for (final e in (raw is List ? raw : const [])) {
+        if (e is! Map) continue;
+        final nama = e['nama']?.toString() ?? '';
+        final poin = (e['poin'] as num?)?.toInt();
+        if (nama.isEmpty || poin == null) continue;
+        list.add({'id': e['id'].toString(), 'label': nama, 'poin': poin});
+      }
+      if (!mounted || list.isEmpty) return;
+      setState(() {
+        _jenisList = list;
+        // Pilihan yang sudah dipilih tetap dipertahankan kalau masih ada.
+        if (_jenisTerpilih != null) {
+          final label = _jenisTerpilih!['label'];
+          final cocok = list.where((j) => j['label'] == label);
+          _jenisTerpilih = cocok.isEmpty ? null : cocok.first;
+        }
+      });
+    } catch (_) {
+      // Server belum punya endpoint jenis: tetap pakai daftar bawaan.
+    }
+  }
+
+  Future<void> _muatRiwayat() async {
+    final id = _santri?['id']?.toString();
+    if (id == null) return;
+    setState(() => _loadingRiwayat = true);
+    try {
+      final api = AppScope.of(context).api;
+      final res = await api.get('${ApiUrl.pelanggaran}/riwayat/$id');
+      if (!mounted || _santri?['id']?.toString() != id) return;
+      setState(() {
+        _riwayat = res is Map ? res.cast<String, dynamic>() : null;
+        _loadingRiwayat = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _riwayat = null;
+        _loadingRiwayat = false;
+      });
+    }
+  }
+
+  int get _totalPoinSaatIni => (_riwayat?['totalPoin'] as num?)?.toInt() ?? 0;
+
+  Map<String, dynamic>? get _sanksiSaatIni {
+    final s = _riwayat?['sanksi'];
+    return s is Map ? s.cast<String, dynamic>() : null;
+  }
+
+  /// Sanksi tertinggi yang tercapai untuk total poin tertentu (pakai tabel tingkat dari server).
+  Map<String, dynamic>? _sanksiUntukTotal(int total) {
+    final tingkat = _riwayat?['tingkat'];
+    if (tingkat is! List) return null;
+    Map<String, dynamic>? hasil;
+    for (final t in tingkat) {
+      if (t is Map && total >= ((t['min'] as num?)?.toInt() ?? 1 << 30)) hasil = t.cast<String, dynamic>();
+    }
+    return hasil;
+  }
+
+  Future<void> _simpanJenisBaru() async {
+    final nama = _namaJenisCtrl.text.trim();
+    final poin = int.tryParse(_poinJenisCtrl.text.trim());
+    String? err;
+    if (nama.isEmpty) {
+      err = 'Nama jenis pelanggaran wajib diisi.';
+    } else if (poin == null || poin < 1 || poin > 100) {
+      err = 'Poin harus berupa angka 1 - 100.';
+    } else if (_jenisList.any((j) => (j['label'] as String).toLowerCase() == nama.toLowerCase())) {
+      err = 'Jenis pelanggaran itu sudah ada di daftar.';
+    }
+    if (err != null) {
+      setState(() => _errorJenisBaru = err);
+      return;
+    }
+    setState(() {
+      _savingJenis = true;
+      _errorJenisBaru = null;
+    });
+    try {
+      final api = AppScope.of(context).api;
+      await api.post('${ApiUrl.pelanggaran}/jenis', {'nama': nama, 'poin': poin});
+      await _muatJenis();
+      if (!mounted) return;
+      setState(() {
+        final cocok = _jenisList.where((j) => j['label'] == nama);
+        _jenisTerpilih = cocok.isEmpty ? {'label': nama, 'poin': poin!} : cocok.first;
+        _errorJenis = null;
+        _formJenisTerbuka = false;
+        _savingJenis = false;
+        _namaJenisCtrl.clear();
+        _poinJenisCtrl.clear();
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _savingJenis = false;
+        _errorJenisBaru = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _savingJenis = false;
+        _errorJenisBaru = 'Gagal menyimpan jenis pelanggaran.';
+      });
+    }
   }
 
   int _countPelanggaranFor(String santriId) {
@@ -1579,8 +1800,10 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
                                     setState(() {
                                       _santri = s;
                                       _errorSantri = null;
+                                      _riwayat = null;
                                     });
                                     Navigator.pop(ctx);
+                                    _muatRiwayat();
                                   },
                                 );
                               },
@@ -1596,7 +1819,7 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
     );
   }
 
-  void _submit() {
+  void _submit({bool lagi = false}) {
     bool valid = true;
     setState(() {
       _errorSantri = _santri == null ? 'Silakan pilih santri terlebih dahulu.' : null;
@@ -1612,10 +1835,210 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
       'poin': _jenisTerpilih!['poin'],
       'tanggal': DateTime.now().toIso8601String(),
       'tindakLanjut': _tindakLanjut == 'Tidak ada' ? null : _tindakLanjut,
+      // Penanda internal (dibuang sebelum dikirim ke backend).
+      'tambahLagi': lagi,
+      'sanksiKodeSebelum': _sanksiSaatIni?['kode'],
+      'totalSebelum': _totalPoinSaatIni,
       // NOTE: 'keterangan' belum tentu punya kolom di schema saat ini — lihat
       // komentar di atas file. Dikirim tetap, aman diabaikan kalau belum ada.
       'keterangan': _keteranganCtrl.text.trim().isEmpty ? null : _keteranganCtrl.text.trim(),
     });
+  }
+
+  /// Ringkasan riwayat santri yang dipilih: total poin, jumlah, dan status sanksi.
+  Widget _riwayatBanner() {
+    if (_santri == null) return const SizedBox.shrink();
+    if (_loadingRiwayat && _riwayat == null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Text('Memuat riwayat santri...', style: PText.bodySm),
+      );
+    }
+    final r = _riwayat;
+    if (r == null) return const SizedBox.shrink();
+    final total = _totalPoinSaatIni;
+    final jumlah = (r['jumlah'] as num?)?.toInt() ?? 0;
+    final sanksi = _sanksiSaatIni;
+    final kode = sanksi?['kode']?.toString();
+    final fg = sanksi == null ? PTheme.primary : _sanksiFg(kode);
+    final bg = sanksi == null ? PTheme.primary.withOpacity(0.07) : _sanksiBg(kode);
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _showRiwayatSantri(context, _santri!['id'].toString(), (_santri!['nama'] ?? '-').toString()),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14)),
+          child: Row(
+            children: [
+              Icon(sanksi == null ? Icons.verified_user_outlined : Icons.gavel_rounded, size: 20, color: fg),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(jumlah == 0 ? 'Belum pernah melanggar' : '$jumlah pelanggaran • $total poin',
+                        style: TextStyle(fontFamily: 'Nunito', fontSize: 13, fontWeight: FontWeight.w800, color: fg)),
+                    Text(sanksi == null ? 'Belum ada sanksi' : 'Status saat ini: ${sanksi['label']}',
+                        style: PText.bodySm.copyWith(fontSize: 11)),
+                  ],
+                ),
+              ),
+              Text('Riwayat', style: TextStyle(fontFamily: 'Nunito', fontSize: 11.5, fontWeight: FontWeight.w800, color: fg)),
+              Icon(Icons.chevron_right_rounded, size: 18, color: fg),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Peringatan kalau poin yang akan dicatat membuat santri naik tingkat sanksi.
+  Widget _proyeksiSanksi() {
+    if (_jenisTerpilih == null || _riwayat == null) return const SizedBox.shrink();
+    final tambah = (_jenisTerpilih!['poin'] as int?) ?? 0;
+    final setelah = _totalPoinSaatIni + tambah;
+    final sanksiBaru = _sanksiUntukTotal(setelah);
+    final kodeLama = _sanksiSaatIni?['kode'];
+    if (sanksiBaru == null || sanksiBaru['kode'] == kodeLama) return const SizedBox.shrink();
+    final kode = sanksiBaru['kode']?.toString();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: _sanksiBg(kode),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: _sanksiFg(kode).withOpacity(0.5)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.warning_amber_rounded, size: 20, color: _sanksiFg(kode)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Total poin menjadi $setelah, santri akan mencapai ${sanksiBaru['label']}. '
+                'Tindak lanjut: ${sanksiBaru['tindakan']}.',
+                style: PText.bodySm.copyWith(color: _sanksiFg(kode), fontWeight: FontWeight.w700, height: 1.35),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tambahJenisArea() {
+    if (!_formJenisTerbuka) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => setState(() => _formJenisTerbuka = true),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            decoration: BoxDecoration(
+              color: PTheme.primary.withOpacity(0.05),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: PTheme.primary.withOpacity(0.4)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.add_circle_outline_rounded, size: 20, color: PTheme.primary),
+                const SizedBox(width: 10),
+                Text('Tambah jenis pelanggaran lain',
+                    style: TextStyle(fontFamily: 'Nunito', fontSize: 13.5, fontWeight: FontWeight.w800, color: PTheme.primary)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    InputDecoration deco(String hint) => InputDecoration(
+          isDense: true,
+          counterText: '',
+          filled: true,
+          fillColor: Colors.white,
+          hintText: hint,
+          hintStyle: PText.bodySm,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          enabledBorder:
+              OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: _kBorder)),
+          focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: PTheme.primary, width: 1.5)),
+        );
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: PTheme.primary.withOpacity(0.05),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: PTheme.primary.withOpacity(0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Jenis pelanggaran baru',
+              style: TextStyle(fontFamily: 'Nunito', fontSize: 13, fontWeight: FontWeight.w800, color: PTheme.primary)),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _namaJenisCtrl,
+                  maxLength: 100,
+                  style: PText.bodyMd.copyWith(color: PTheme.ink),
+                  decoration: deco('Nama pelanggaran'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 84,
+                child: TextField(
+                  controller: _poinJenisCtrl,
+                  maxLength: 3,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  style: PText.bodyMd.copyWith(color: PTheme.ink),
+                  decoration: deco('Poin'),
+                ),
+              ),
+            ],
+          ),
+          if (_errorJenisBaru != null) ...[
+            const SizedBox(height: 6),
+            Text(_errorJenisBaru!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+          ],
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: _savingJenis
+                    ? null
+                    : () => setState(() {
+                          _formJenisTerbuka = false;
+                          _errorJenisBaru = null;
+                        }),
+                child: const Text('Batal'),
+              ),
+              const SizedBox(width: 6),
+              FilledButton(
+                onPressed: _savingJenis ? null : _simpanJenisBaru,
+                style: FilledButton.styleFrom(
+                  backgroundColor: PTheme.primary,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                ),
+                child: Text(_savingJenis ? 'Menyimpan...' : 'Simpan Jenis',
+                    style: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _jenisTile(Map<String, Object> j) {
@@ -1795,10 +2218,12 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
                         const SizedBox(height: 4),
                         Text(_errorSantri!, style: const TextStyle(color: Colors.red, fontSize: 12)),
                       ],
+                      _riwayatBanner(),
                       const SizedBox(height: 22),
                       _sectionTitle(2, 'Jenis Pelanggaran', required: true),
                       const SizedBox(height: 10),
-                      for (final j in _jenisPelanggaranPresets) _jenisTile(j),
+                      for (final j in _jenisList) _jenisTile(j),
+                      _tambahJenisArea(),
                       if (_errorJenis != null) ...[
                         const SizedBox(height: 2),
                         Text(_errorJenis!, style: const TextStyle(color: Colors.red, fontSize: 12)),
@@ -1846,6 +2271,7 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
                           ],
                         ),
                       ),
+                      _proyeksiSanksi(),
                       const SizedBox(height: 22),
                       _sectionTitle(3, 'Keterangan', trailing: '${_keteranganCtrl.text.length}/500'),
                       const SizedBox(height: 10),
@@ -1899,39 +2325,55 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
               Container(height: 1, color: _kBorder),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                child: Row(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      flex: 2,
-                      child: SizedBox(
-                        height: 50,
-                        child: OutlinedButton(
-                          onPressed: () => Navigator.pop(context),
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: _kBorder),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: SizedBox(
+                            height: 50,
+                            child: OutlinedButton(
+                              onPressed: () => Navigator.pop(context),
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(color: _kBorder),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                              ),
+                              child: Text('Batal',
+                                  style: PText.bodyMd.copyWith(color: PTheme.ink, fontWeight: FontWeight.w700)),
+                            ),
                           ),
-                          child: Text('Batal',
-                              style: PText.bodyMd.copyWith(color: PTheme.ink, fontWeight: FontWeight.w700)),
                         ),
-                      ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 3,
+                          child: SizedBox(
+                            height: 50,
+                            child: FilledButton.icon(
+                              onPressed: _submitting ? null : () => _submit(),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: PTheme.primary,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                              ),
+                              icon: const Icon(Icons.save_outlined, size: 18),
+                              label: const Text('Simpan',
+                                  style: TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800)),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 3,
-                      child: SizedBox(
-                        height: 50,
-                        child: FilledButton.icon(
-                          onPressed: _submitting ? null : _submit,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: PTheme.primary,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-                          ),
-                          icon: const Icon(Icons.save_outlined, size: 18),
-                          label: const Text('Simpan',
-                              style: TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800)),
-                        ),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 42,
+                      child: TextButton.icon(
+                        onPressed: _submitting ? null : () => _submit(lagi: true),
+                        icon: Icon(Icons.playlist_add_rounded, size: 18, color: PTheme.primary),
+                        label: Text('Simpan & catat pelanggaran lain',
+                            style: TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800, color: PTheme.primary)),
                       ),
                     ),
                   ],
@@ -1967,6 +2409,272 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
           Text(trailing, style: PText.bodySm),
         ],
       ],
+    );
+  }
+}
+
+// ===========================================================================
+// Riwayat pelanggaran per santri: total poin, status sanksi, dan daftar kejadian
+// ===========================================================================
+Future<void> _showRiwayatSantri(BuildContext context, String santriId, String nama) async {
+  final api = AppScope.of(context).api;
+  final future = api.get('${ApiUrl.pelanggaran}/riwayat/$santriId');
+  await showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: PTheme.surface,
+    constraints: const BoxConstraints(maxWidth: 480),
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+    builder: (ctx) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.88),
+        child: FutureBuilder<dynamic>(
+          future: future,
+          builder: (ctx, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const SizedBox(height: 220, child: Center(child: CircularProgressIndicator()));
+            }
+            if (snap.hasError || snap.data is! Map) {
+              return SizedBox(
+                height: 220,
+                child: Center(child: Text('Gagal memuat riwayat pelanggaran.', style: PText.bodySm)),
+              );
+            }
+            return _RiwayatPelanggaranView(data: (snap.data as Map).cast<String, dynamic>(), fallbackNama: nama);
+          },
+        ),
+      ),
+    ),
+  );
+}
+
+class _RiwayatPelanggaranView extends StatelessWidget {
+  const _RiwayatPelanggaranView({required this.data, required this.fallbackNama});
+  final Map<String, dynamic> data;
+  final String fallbackNama;
+
+  List<Map<String, dynamic>> _listOf(String key) {
+    final raw = data[key];
+    if (raw is! List) return const [];
+    return raw.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+  }
+
+  String _tgl(String? iso) {
+    final t = DateTime.tryParse(iso ?? '')?.toLocal();
+    if (t == null) return '-';
+    return '${t.day} ${_bulanPendekPelanggaran[t.month - 1]} ${t.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final santri = data['santri'] is Map ? (data['santri'] as Map).cast<String, dynamic>() : <String, dynamic>{};
+    final nama = (santri['nama'] ?? fallbackNama).toString();
+    final nis = (santri['nis'] ?? '-').toString();
+    final total = (data['totalPoin'] as num?)?.toInt() ?? 0;
+    final jumlah = (data['jumlah'] as num?)?.toInt() ?? 0;
+    final sanksi = data['sanksi'] is Map ? (data['sanksi'] as Map).cast<String, dynamic>() : null;
+    final berikutnya = data['berikutnya'] is Map ? (data['berikutnya'] as Map).cast<String, dynamic>() : null;
+    final kode = sanksi?['kode']?.toString();
+    final fg = sanksi == null ? PTheme.primary : _sanksiFg(kode);
+    final bg = sanksi == null ? const Color(0xFFDDF0E3) : _sanksiBg(kode);
+    final batasBerikut = (berikutnya?['min'] as num?)?.toDouble() ?? 0;
+    final progres = batasBerikut <= 0 ? 0.0 : (total / batasBerikut).clamp(0.0, 1.0).toDouble();
+    final tingkat = _listOf('tingkat');
+    final rincian = _listOf('rincian');
+    final items = _listOf('items');
+
+    Widget judul(String text) => Padding(
+          padding: const EdgeInsets.only(top: 20, bottom: 8),
+          child: Text(text, style: PText.labelMd.copyWith(color: PTheme.ink, fontWeight: FontWeight.w800)),
+        );
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                  color: PTheme.inkSecondary.withOpacity(0.25), borderRadius: BorderRadius.circular(999)),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: PTheme.primary, shape: BoxShape.circle),
+                child: Text(_initialsOf(nama),
+                    style: const TextStyle(
+                        fontFamily: 'Nunito', fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(nama, style: PText.headlineSm),
+                    Text('NIS: $nis • Riwayat Pelanggaran', style: PText.bodySm),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(18)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text('$total',
+                        style: TextStyle(fontFamily: 'Nunito', fontSize: 38, fontWeight: FontWeight.w800, color: fg, height: 1)),
+                    const SizedBox(width: 6),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text('total poin',
+                          style: TextStyle(fontFamily: 'Nunito', fontSize: 13, fontWeight: FontWeight.w700, color: fg)),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(color: fg, borderRadius: BorderRadius.circular(999)),
+                      child: Text(sanksi == null ? 'Belum ada sanksi' : (sanksi['label'] ?? '').toString(),
+                          style: const TextStyle(
+                              fontFamily: 'Nunito', fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text('Tercatat melanggar $jumlah kali', style: PText.bodySm.copyWith(color: fg, fontWeight: FontWeight.w700)),
+                if (sanksi != null) ...[
+                  const SizedBox(height: 6),
+                  Text('Tindak lanjut: ${sanksi['tindakan']}',
+                      style: PText.bodySm.copyWith(color: PTheme.ink, fontWeight: FontWeight.w700, height: 1.35)),
+                ],
+                if (berikutnya != null) ...[
+                  const SizedBox(height: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      minHeight: 8,
+                      value: progres,
+                      backgroundColor: Colors.white.withOpacity(0.7),
+                      valueColor: AlwaysStoppedAnimation<Color>(fg),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text('${berikutnya['kurangPoin']} poin lagi menuju ${berikutnya['label']}',
+                      style: PText.bodySm.copyWith(fontSize: 11.5)),
+                ] else if (sanksi != null) ...[
+                  const SizedBox(height: 8),
+                  Text('Sudah di tingkat sanksi tertinggi.', style: PText.bodySm.copyWith(fontSize: 11.5)),
+                ],
+              ],
+            ),
+          ),
+          if (tingkat.isNotEmpty) ...[
+            judul('Aturan Sanksi'),
+            for (final t in tingkat)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Icon(
+                      total >= ((t['min'] as num?)?.toInt() ?? 1 << 30)
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      size: 18,
+                      color: total >= ((t['min'] as num?)?.toInt() ?? 1 << 30)
+                          ? _sanksiFg(t['kode']?.toString())
+                          : PTheme.inkSecondary.withOpacity(0.6),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text('${t['min']} poin • ${t['label']}: ${t['tindakan']}',
+                          style: PText.bodySm.copyWith(color: PTheme.ink, height: 1.3)),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          if (rincian.isNotEmpty) ...[
+            judul('Rincian per Jenis'),
+            for (final r in rincian)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text('${r['jenis']}',
+                          style: PText.bodyMd.copyWith(color: PTheme.ink, fontWeight: FontWeight.w600, fontSize: 13.5)),
+                    ),
+                    Text('${r['jumlah']}x • ${r['poin']} poin',
+                        style: PText.bodySm.copyWith(fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              ),
+          ],
+          judul('Riwayat Kejadian (${items.length})'),
+          if (items.isEmpty) Text('Belum ada pelanggaran tercatat.', style: PText.bodySm),
+          for (final p in items)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: _kBorder),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                        color: _poinBg((p['poin'] as num?)?.toInt() ?? 0), shape: BoxShape.circle),
+                    child: Icon(_poinIcon((p['poin'] as num?)?.toInt() ?? 0),
+                        size: 18, color: _poinFg((p['poin'] as num?)?.toInt() ?? 0)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${p['jenisPelanggaran'] ?? '-'}',
+                            style: PText.bodyMd.copyWith(color: PTheme.ink, fontWeight: FontWeight.w800, fontSize: 13.5)),
+                        const SizedBox(height: 2),
+                        Text(_tgl(p['tanggal']?.toString()), style: PText.bodySm.copyWith(fontSize: 11.5)),
+                        if ((p['tindakLanjut'] ?? '').toString().trim().isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text('Tindak lanjut: ${p['tindakLanjut']}',
+                                style: PText.bodySm.copyWith(fontSize: 11.5, height: 1.3)),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text('+${p['poin'] ?? 0}',
+                      style: TextStyle(
+                          fontFamily: 'Nunito',
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: _poinFg((p['poin'] as num?)?.toInt() ?? 0))),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
