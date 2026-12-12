@@ -432,11 +432,44 @@ class _PelanggaranScreenState extends State<PelanggaranScreen> {
     final tambahLagi = result.remove('tambahLagi') == true;
     final kodeSebelum = result.remove('sanksiKodeSebelum')?.toString();
     result.remove('totalSebelum');
+    // Daftar jenis pelanggaran yang dipilih (bisa lebih dari satu).
+    final items = (result.remove('items') as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => e.cast<String, dynamic>())
+        .toList();
     try {
       final api = AppScope.of(context).api;
-      await api.post(ApiUrl.pelanggaran, result);
-      _load(showSpinner: false);
+
+      // Backend menerima 1 pelanggaran per request, jadi tiap jenis dikirim
+      // berurutan dalam satu proses simpan (sanksi dihitung backend per catatan).
+      var berhasil = 0;
+      var poinMasuk = 0;
+      String? pesanGagal;
+      for (final j in items) {
+        try {
+          await api.post(ApiUrl.pelanggaran, {
+            ...result,
+            'jenisPelanggaran': j['label'],
+            'poin': j['poin'],
+          });
+          berhasil++;
+          poinMasuk += (j['poin'] as num?)?.toInt() ?? 0;
+        } on ApiException catch (e) {
+          pesanGagal = e.message;
+          break;
+        }
+      }
+      if (berhasil > 0) _load(showSpinner: false);
       if (!mounted) return;
+      if (pesanGagal != null) {
+        // Gagal di tengah jalan: beri tahu berapa yang sempat tersimpan.
+        _toast(
+          berhasil == 0 ? pesanGagal : '$berhasil dari ${items.length} pelanggaran tersimpan',
+          subtitle: berhasil == 0 ? null : 'Sisanya gagal: $pesanGagal',
+          error: true,
+        );
+        return;
+      }
       String? nama;
       for (final s in _santris) {
         if (s['id'] == result['santriId']) nama = s['nama']?.toString();
@@ -457,8 +490,9 @@ class _PelanggaranScreenState extends State<PelanggaranScreen> {
         }
       } catch (_) {}
       if (!mounted) return;
-      _toast(naikTingkat ? 'Pelanggaran dicatat, sanksi naik' : 'Pelanggaran berhasil dicatat',
-          subtitle: '${nama ?? 'Santri'} • +${result['poin']} poin$info');
+      final judulToast = items.length > 1 ? '${items.length} pelanggaran berhasil dicatat' : 'Pelanggaran berhasil dicatat';
+      _toast(naikTingkat ? '$judulToast, sanksi naik' : judulToast,
+          subtitle: '${nama ?? 'Santri'} • +$poinMasuk poin$info');
     } on ApiException catch (e) {
       if (!mounted) return;
       _toast(e.message, error: true);
@@ -1496,7 +1530,8 @@ class _InputPelanggaranDialog extends StatefulWidget {
 
 class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
   Map<String, dynamic>? _santri;
-  Map<String, Object>? _jenisTerpilih;
+  // Multi-pilih: satu catatan bisa berisi beberapa jenis pelanggaran sekaligus.
+  List<Map<String, Object>> _jenisTerpilih = [];
   final _keteranganCtrl = TextEditingController();
   String _tindakLanjut = _tindakLanjutOptions[1];
   bool _submitting = false;
@@ -1557,11 +1592,9 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
       setState(() {
         _jenisList = list;
         // Pilihan yang sudah dipilih tetap dipertahankan kalau masih ada.
-        if (_jenisTerpilih != null) {
-          final label = _jenisTerpilih!['label'];
-          final cocok = list.where((j) => j['label'] == label);
-          _jenisTerpilih = cocok.isEmpty ? null : cocok.first;
-        }
+        _jenisTerpilih = [
+          for (final t in _jenisTerpilih) ...list.where((j) => j['label'] == t['label']).take(1),
+        ];
       });
     } catch (_) {
       // Server belum punya endpoint jenis: tetap pakai daftar bawaan.
@@ -1588,6 +1621,10 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
       });
     }
   }
+
+  int get _totalPoinDipilih => _jenisTerpilih.fold<int>(0, (sum, j) => sum + ((j['poin'] as int?) ?? 0));
+
+  bool _isDipilih(String label) => _jenisTerpilih.any((j) => j['label'] == label);
 
   int get _totalPoinSaatIni => (_riwayat?['totalPoin'] as num?)?.toInt() ?? 0;
 
@@ -1633,7 +1670,8 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
       if (!mounted) return;
       setState(() {
         final cocok = _jenisList.where((j) => j['label'] == nama);
-        _jenisTerpilih = cocok.isEmpty ? {'label': nama, 'poin': poin!} : cocok.first;
+        final Map<String, Object> baru = cocok.isEmpty ? {'label': nama, 'poin': poin!} : cocok.first;
+        if (!_isDipilih(nama)) _jenisTerpilih = [..._jenisTerpilih, baru];
         _errorJenis = null;
         _formJenisTerbuka = false;
         _savingJenis = false;
@@ -1823,7 +1861,7 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
     bool valid = true;
     setState(() {
       _errorSantri = _santri == null ? 'Silakan pilih santri terlebih dahulu.' : null;
-      _errorJenis = _jenisTerpilih == null ? 'Jenis pelanggaran wajib dipilih.' : null;
+      _errorJenis = _jenisTerpilih.isEmpty ? 'Pilih minimal 1 jenis pelanggaran.' : null;
     });
     if (_errorSantri != null || _errorJenis != null) valid = false;
     if (!valid) return;
@@ -1831,9 +1869,11 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
     setState(() => _submitting = true);
     Navigator.pop(context, {
       'santriId': _santri!['id'],
-      'jenisPelanggaran': _jenisTerpilih!['label'],
-      'poin': _jenisTerpilih!['poin'],
-      'tanggal': DateTime.now().toIso8601String(),
+      // Semua jenis yang dipilih; dipecah jadi beberapa request di _openInput.
+      'items': [
+        for (final j in _jenisTerpilih) {'label': j['label'], 'poin': j['poin']},
+      ],
+      'tanggal': DateTime.now().toUtc().toIso8601String(),
       'tindakLanjut': _tindakLanjut == 'Tidak ada' ? null : _tindakLanjut,
       // Penanda internal (dibuang sebelum dikirim ke backend).
       'tambahLagi': lagi,
@@ -1896,8 +1936,8 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
 
   /// Peringatan kalau poin yang akan dicatat membuat santri naik tingkat sanksi.
   Widget _proyeksiSanksi() {
-    if (_jenisTerpilih == null || _riwayat == null) return const SizedBox.shrink();
-    final tambah = (_jenisTerpilih!['poin'] as int?) ?? 0;
+    if (_jenisTerpilih.isEmpty || _riwayat == null) return const SizedBox.shrink();
+    final tambah = _totalPoinDipilih;
     final setelah = _totalPoinSaatIni + tambah;
     final sanksiBaru = _sanksiUntukTotal(setelah);
     final kodeLama = _sanksiSaatIni?['kode'];
@@ -2044,7 +2084,7 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
   Widget _jenisTile(Map<String, Object> j) {
     final label = j['label'] as String;
     final p = j['poin'] as int;
-    final selected = _jenisTerpilih != null && _jenisTerpilih!['label'] == label;
+    final selected = _isDipilih(label);
     final accent = _poinFg(p);
 
     return Padding(
@@ -2052,7 +2092,11 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
         onTap: () => setState(() {
-          _jenisTerpilih = j;
+          if (selected) {
+            _jenisTerpilih = _jenisTerpilih.where((e) => e['label'] != label).toList();
+          } else {
+            _jenisTerpilih = [..._jenisTerpilih, j];
+          }
           _errorJenis = null;
         }),
         child: AnimatedContainer(
@@ -2085,8 +2129,8 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
                     style: TextStyle(fontFamily: 'Nunito', fontSize: 11, fontWeight: FontWeight.w800, color: accent)),
               ),
               const SizedBox(width: 8),
-              Icon(selected ? Icons.check_circle_rounded : Icons.radio_button_off_rounded,
-                  size: 20, color: selected ? accent : PTheme.inkSecondary.withOpacity(0.6)),
+              Icon(selected ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                  size: 22, color: selected ? accent : PTheme.inkSecondary.withOpacity(0.6)),
             ],
           ),
         ),
@@ -2098,7 +2142,8 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
   Widget build(BuildContext context) {
     final nama = _santri?['nama']?.toString() ?? 'Belum ada data santri';
     final nis = _santri?['nis']?.toString() ?? '-';
-    final poin = (_jenisTerpilih?['poin'] as int?) ?? 0;
+    final poin = _totalPoinDipilih;
+    final adaPilihan = _jenisTerpilih.isNotEmpty;
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
@@ -2220,7 +2265,9 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
                       ],
                       _riwayatBanner(),
                       const SizedBox(height: 22),
-                      _sectionTitle(2, 'Jenis Pelanggaran', required: true),
+                      _sectionTitle(2, 'Jenis Pelanggaran', required: true, trailing: '${_jenisTerpilih.length} dipilih'),
+                      const SizedBox(height: 4),
+                      Text('Bisa pilih lebih dari satu jenis sekaligus.', style: PText.bodySm.copyWith(fontSize: 11.5)),
                       const SizedBox(height: 10),
                       for (final j in _jenisList) _jenisTile(j),
                       _tambahJenisArea(),
@@ -2233,7 +2280,7 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
                         duration: const Duration(milliseconds: 180),
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                         decoration: BoxDecoration(
-                          color: _jenisTerpilih == null
+                          color: !adaPilihan
                               ? PTheme.primary.withOpacity(0.07)
                               : _poinBg(poin).withOpacity(0.7),
                           borderRadius: BorderRadius.circular(14),
@@ -2241,27 +2288,31 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
                         child: Row(
                           children: [
                             Icon(Icons.stars_rounded,
-                                size: 20, color: _jenisTerpilih == null ? PTheme.primary : _poinFg(poin)),
+                                size: 20, color: !adaPilihan ? PTheme.primary : _poinFg(poin)),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text('$poin Poin Pelanggaran',
+                                  Text(_jenisTerpilih.length > 1 ? '$poin Total Poin' : '$poin Poin Pelanggaran',
                                       style: TextStyle(
                                           fontFamily: 'Nunito',
                                           fontSize: 14,
                                           fontWeight: FontWeight.w800,
-                                          color: _jenisTerpilih == null ? PTheme.primary : _poinFg(poin))),
-                                  Text('Otomatis terisi berdasarkan jenis', style: PText.bodySm.copyWith(fontSize: 11)),
+                                          color: !adaPilihan ? PTheme.primary : _poinFg(poin))),
+                                  Text(
+                                      _jenisTerpilih.length > 1
+                                          ? 'Dijumlahkan dari ${_jenisTerpilih.length} jenis pelanggaran'
+                                          : 'Otomatis terisi berdasarkan jenis',
+                                      style: PText.bodySm.copyWith(fontSize: 11)),
                                 ],
                               ),
                             ),
-                            if (_jenisTerpilih != null)
+                            if (adaPilihan)
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                 decoration: BoxDecoration(color: _poinFg(poin), borderRadius: BorderRadius.circular(999)),
-                                child: Text(_kategoriPoin(poin),
+                                child: Text(_jenisTerpilih.length > 1 ? '${_jenisTerpilih.length} jenis' : _kategoriPoin(poin),
                                     style: const TextStyle(
                                         fontFamily: 'Nunito',
                                         fontSize: 11,
@@ -2358,8 +2409,9 @@ class _InputPelanggaranDialogState extends State<_InputPelanggaranDialog> {
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
                               ),
                               icon: const Icon(Icons.save_outlined, size: 18),
-                              label: const Text('Simpan',
-                                  style: TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800)),
+                              label: Text(
+                                  _jenisTerpilih.length > 1 ? 'Simpan ${_jenisTerpilih.length} Pelanggaran' : 'Simpan',
+                                  style: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800)),
                             ),
                           ),
                         ),
@@ -2435,9 +2487,28 @@ Future<void> _showRiwayatSantri(BuildContext context, String santriId, String na
               return const SizedBox(height: 220, child: Center(child: CircularProgressIndicator()));
             }
             if (snap.hasError || snap.data is! Map) {
+              // Tampilkan penyebab aslinya supaya gampang dilacak.
+              final err = snap.error;
+              final detail = err is ApiException
+                  ? err.message
+                  : (snap.hasError ? err.toString() : 'Format respons server tidak dikenali.');
               return SizedBox(
                 height: 220,
-                child: Center(child: Text('Gagal memuat riwayat pelanggaran.', style: PText.bodySm)),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Gagal memuat riwayat pelanggaran.', style: PText.bodySm),
+                        const SizedBox(height: 8),
+                        Text(detail,
+                            textAlign: TextAlign.center,
+                            style: PText.bodySm.copyWith(fontSize: 11.5, color: _kRed)),
+                      ],
+                    ),
+                  ),
+                ),
               );
             }
             return _RiwayatPelanggaranView(data: (snap.data as Map).cast<String, dynamic>(), fallbackNama: nama);
