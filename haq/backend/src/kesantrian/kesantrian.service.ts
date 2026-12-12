@@ -2,12 +2,14 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { PrismaService } from '../prisma/prisma.service';
 import { RequestUser } from '../common/decorators/current-user.decorator';
 import {
+  CreateJenisPelanggaranDto,
   CreateKesehatanDto,
   CreateKunjunganDto,
   CreatePelanggaranDto,
   CreatePerizinanDto,
   CreateTataTertibDto,
   QueryKesantrianDto,
+  UpdateJenisPelanggaranDto,
   UpdateKesehatanDto,
   UpdatePelanggaranDto,
   UpdatePerizinanDto,
@@ -15,6 +17,27 @@ import {
 import { JenisNotifikasi, Prisma, Role } from '@prisma/client';
 import { NotifikasiService } from '../notifikasi/notifikasi.service';
 import { pageArgs } from '../common/pagination'; // sesuaikan path kalau beda
+// ===========================================================================
+// Aturan sanksi pelanggaran. Ubah angka di sini kalau aturan pondok berbeda.
+// Sanksi dihitung dari TOTAL POIN semua pelanggaran santri. Tingkat tertinggi
+// yang batasnya sudah terlewati itulah status santri saat ini.
+// ===========================================================================
+export const TINGKAT_SANKSI = [
+  { min: 10, kode: 'SP1', label: 'SP 1', tindakan: 'Peringatan Tertulis (SP 1)' },
+  { min: 20, kode: 'SP2', label: 'SP 2', tindakan: 'Peringatan Tertulis (SP 2) + Panggilan Orang Tua / Wali' },
+  { min: 35, kode: 'SP3', label: 'SP 3', tindakan: 'Peringatan Tertulis (SP 3) + Skorsing Asrama' },
+  { min: 50, kode: 'BERAT', label: 'Sanksi Berat', tindakan: 'Pembinaan Khusus / Rapat Pimpinan' },
+] as const;
+
+// Jenis bawaan untuk pondok yang belum punya daftar (dibuat otomatis sekali).
+const JENIS_PELANGGARAN_BAWAAN = [
+  { nama: 'Keluar Tanpa Izin', poin: 3 },
+  { nama: 'Tidak Jamaah', poin: 2 },
+  { nama: 'Tidak Disiplin', poin: 1 },
+  { nama: 'Terlambat Masuk Jam Belajar', poin: 1 },
+  { nama: 'Membawa Barang Terlarang / HP', poin: 5 },
+];
+
 @Injectable()
 export class KesantrianService {
   constructor(
@@ -108,8 +131,36 @@ private async buildSantriScope(
     return { items, total, page: pg.page, perPage: pg.perPage };
   }
 
+  /** Sanksi tertinggi yang batasnya sudah terlewati (null = belum ada sanksi). */
+  private hitungSanksi(totalPoin: number) {
+    let hasil: (typeof TINGKAT_SANKSI)[number] | null = null;
+    for (const t of TINGKAT_SANKSI) if (totalPoin >= t.min) hasil = t;
+    return hasil;
+  }
+
+  private tingkatBerikutnya(totalPoin: number) {
+    return TINGKAT_SANKSI.find((t) => totalPoin < t.min) ?? null;
+  }
+
   async createPelanggaran(tenantId: string, dto: CreatePelanggaranDto, user: RequestUser) {
     const santri = await this.assertSantri(tenantId, dto.santriId);
+
+    // Total poin SEBELUM pelanggaran ini, untuk tahu apakah santri baru naik tingkat sanksi.
+    // Boleh lebih dari satu pelanggaran dalam sehari: tidak ada batasan per tanggal.
+    const agg = await this.prisma.pelanggaran.aggregate({
+      where: { tenantId, santriId: dto.santriId },
+      _sum: { poin: true },
+    });
+    const poinSebelum = agg._sum.poin ?? 0;
+    const totalPoin = poinSebelum + dto.poin;
+    const sanksiSebelum = this.hitungSanksi(poinSebelum);
+    const sanksi = this.hitungSanksi(totalPoin);
+    const sanksiBaru = sanksi && sanksi.kode !== sanksiSebelum?.kode ? sanksi : null;
+
+    const tindakLanjut = sanksiBaru
+      ? [dto.tindakLanjut, sanksiBaru.tindakan].filter(Boolean).join(' + ')
+      : dto.tindakLanjut;
+
     const created = await this.prisma.pelanggaran.create({
       data: {
         tenantId,
@@ -118,31 +169,115 @@ private async buildSantriScope(
         poin: dto.poin,
         tanggal: new Date(dto.tanggal),
         pelaporId: user.userId,
-        tindakLanjut: dto.tindakLanjut,
+        tindakLanjut,
       },
     });
-    await this.notifyWali(
-      tenantId,
-      santri.wali,
-      JenisNotifikasi.PELANGGARAN,
-      `${santri.nama} tercatat pelanggaran: ${dto.jenisPelanggaran} (${dto.poin} poin).`,
-    );
-    await this.notifikasi.kirimKeAdminTenant(
-      tenantId,
-      JenisNotifikasi.PELANGGARAN,
-      `${santri.nama} tercatat pelanggaran: ${dto.jenisPelanggaran} (${dto.poin} poin).`,
-    );
-    await this.notifikasi.kirimKeMusyrifTenant(
-      tenantId,
-      JenisNotifikasi.PELANGGARAN,
-      `${santri.nama} tercatat pelanggaran: ${dto.jenisPelanggaran} (${dto.poin} poin).`,
-    );
-    await this.notifikasi.kirimKeMudirTenant(
-      tenantId,
-      JenisNotifikasi.LAPORAN_KESANTRIAN,
-      `${santri.nama} tercatat pelanggaran: ${dto.jenisPelanggaran} (${dto.poin} poin).`,
-    );
-    return created;
+
+    const pesan = `${santri.nama} tercatat pelanggaran: ${dto.jenisPelanggaran} (${dto.poin} poin).`;
+    await this.notifyWali(tenantId, santri.wali, JenisNotifikasi.PELANGGARAN, pesan);
+    await this.notifikasi.kirimKeAdminTenant(tenantId, JenisNotifikasi.PELANGGARAN, pesan);
+    await this.notifikasi.kirimKeMusyrifTenant(tenantId, JenisNotifikasi.PELANGGARAN, pesan);
+    await this.notifikasi.kirimKeMudirTenant(tenantId, JenisNotifikasi.LAPORAN_KESANTRIAN, pesan);
+
+    // Naik tingkat sanksi: beri tahu wali, admin, musyrif, dan mudir.
+    if (sanksiBaru) {
+      const pesanSanksi = `${santri.nama} mencapai ${sanksiBaru.label} (total ${totalPoin} poin). Tindak lanjut: ${sanksiBaru.tindakan}.`;
+      await this.notifyWali(tenantId, santri.wali, JenisNotifikasi.PELANGGARAN, pesanSanksi);
+      await this.notifikasi.kirimKeAdminTenant(tenantId, JenisNotifikasi.PELANGGARAN, pesanSanksi);
+      await this.notifikasi.kirimKeMusyrifTenant(tenantId, JenisNotifikasi.PELANGGARAN, pesanSanksi);
+      await this.notifikasi.kirimKeMudirTenant(tenantId, JenisNotifikasi.LAPORAN_KESANTRIAN, pesanSanksi);
+    }
+
+    return { ...created, totalPoin, sanksi, sanksiBaru };
+  }
+
+  // ----- Jenis pelanggaran -----
+  async findAllJenisPelanggaran(tenantId: string) {
+    const jumlah = await this.prisma.jenisPelanggaran.count({ where: { tenantId } });
+    if (jumlah === 0) {
+      await this.prisma.jenisPelanggaran.createMany({
+        data: JENIS_PELANGGARAN_BAWAAN.map((j) => ({ tenantId, ...j })),
+        skipDuplicates: true,
+      });
+    }
+    return this.prisma.jenisPelanggaran.findMany({
+      where: { tenantId, aktif: true },
+      orderBy: [{ poin: 'asc' }, { nama: 'asc' }],
+    });
+  }
+
+  async createJenisPelanggaran(tenantId: string, dto: CreateJenisPelanggaranDto) {
+    const nama = dto.nama.trim();
+    const ada = await this.prisma.jenisPelanggaran.findFirst({ where: { tenantId, nama } });
+    if (ada) {
+      if (ada.aktif) throw new BadRequestException('Jenis pelanggaran itu sudah ada.');
+      // Pernah dihapus: aktifkan lagi dengan poin yang baru.
+      return this.prisma.jenisPelanggaran.update({ where: { id: ada.id }, data: { aktif: true, poin: dto.poin } });
+    }
+    return this.prisma.jenisPelanggaran.create({ data: { tenantId, nama, poin: dto.poin } });
+  }
+
+  async updateJenisPelanggaran(tenantId: string, id: string, dto: UpdateJenisPelanggaranDto) {
+    const found = await this.prisma.jenisPelanggaran.findFirst({ where: { id, tenantId } });
+    if (!found) throw new NotFoundException('Jenis pelanggaran tidak ditemukan.');
+    const nama = dto.nama?.trim();
+    if (nama && nama !== found.nama) {
+      const kembar = await this.prisma.jenisPelanggaran.findFirst({ where: { tenantId, nama, NOT: { id } } });
+      if (kembar) throw new BadRequestException('Jenis pelanggaran dengan nama itu sudah ada.');
+    }
+    return this.prisma.jenisPelanggaran.update({
+      where: { id },
+      data: {
+        ...(nama ? { nama } : {}),
+        ...(dto.poin !== undefined ? { poin: dto.poin } : {}),
+        ...(dto.aktif !== undefined ? { aktif: dto.aktif } : {}),
+      },
+    });
+  }
+
+  /** Hapus lunak: jenis disembunyikan dari pilihan, riwayat lama tetap utuh. */
+  async deleteJenisPelanggaran(tenantId: string, id: string) {
+    const found = await this.prisma.jenisPelanggaran.findFirst({ where: { id, tenantId } });
+    if (!found) throw new NotFoundException('Jenis pelanggaran tidak ditemukan.');
+    await this.prisma.jenisPelanggaran.update({ where: { id }, data: { aktif: false } });
+    return { ok: true };
+  }
+
+  // ----- Riwayat pelanggaran per santri -----
+  async riwayatPelanggaran(tenantId: string, santriId: string, user: RequestUser) {
+    const santri = await this.assertSantri(tenantId, santriId);
+    if (user.role === Role.WALI_SANTRI) {
+      const allowed = await this.getAllowedSantriIdsForWali(tenantId, user.userId);
+      if (!allowed.includes(santriId)) {
+        throw new ForbiddenException('Anda tidak berhak melihat data santri ini.');
+      }
+    }
+
+    const items = await this.prisma.pelanggaran.findMany({
+      where: { tenantId, santriId },
+      orderBy: [{ tanggal: 'desc' }, { id: 'desc' }],
+    });
+    const totalPoin = items.reduce((sum, p) => sum + p.poin, 0);
+    const berikutnya = this.tingkatBerikutnya(totalPoin);
+
+    const perJenis = new Map<string, { jenis: string; jumlah: number; poin: number }>();
+    for (const p of items) {
+      const cur = perJenis.get(p.jenisPelanggaran) ?? { jenis: p.jenisPelanggaran, jumlah: 0, poin: 0 };
+      cur.jumlah += 1;
+      cur.poin += p.poin;
+      perJenis.set(p.jenisPelanggaran, cur);
+    }
+
+    return {
+      santri: { id: santri.id, nama: santri.nama, nis: santri.nis },
+      totalPoin,
+      jumlah: items.length,
+      sanksi: this.hitungSanksi(totalPoin),
+      berikutnya: berikutnya ? { ...berikutnya, kurangPoin: berikutnya.min - totalPoin } : null,
+      tingkat: TINGKAT_SANKSI,
+      rincian: [...perJenis.values()].sort((a, b) => b.poin - a.poin),
+      items,
+    };
   }
 
   async updatePelanggaran(tenantId: string, id: string, dto: UpdatePelanggaranDto) {

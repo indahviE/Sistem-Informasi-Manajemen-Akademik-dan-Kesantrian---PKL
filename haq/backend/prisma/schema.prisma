@@ -488,6 +488,22 @@ model Pelanggaran {
   @@map("pelanggarans")
 }
 
+/// Daftar jenis pelanggaran per pondok beserta poinnya. Bisa ditambah oleh
+/// admin/musyrif lewat aplikasi. Tabel Pelanggaran tetap menyimpan nama jenis
+/// sebagai teks, jadi riwayat lama tidak berubah kalau jenis diubah/dinonaktifkan.
+model JenisPelanggaran {
+  id        String   @id @default(cuid())
+  tenantId  String
+  nama      String
+  poin      Int
+  aktif     Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, nama])
+  @@index([tenantId])
+  @@map("jenis_pelanggarans")
+}
+
 model Perizinan {
   id             String         @id @default(cuid())
   tenantId       String

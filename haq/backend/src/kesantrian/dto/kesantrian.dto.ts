@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsInt,
@@ -6,6 +7,7 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -21,6 +23,8 @@ export class CreatePelanggaranDto {
   jenisPelanggaran: string;
 
   @IsInt({ message: 'Poin harus angka' })
+  @Min(1, { message: 'Poin minimal 1' })
+  @Max(100, { message: 'Poin maksimal 100' })
   poin: number;
 
   @IsDateString()
@@ -33,6 +37,36 @@ export class CreatePelanggaranDto {
   @IsOptional()
   @IsString()
   tindakLanjut?: string;
+}
+
+export class CreateJenisPelanggaranDto {
+  @IsString()
+  @IsNotEmpty({ message: 'Nama jenis pelanggaran wajib diisi' })
+  @MaxLength(100)
+  nama: string;
+
+  @IsInt({ message: 'Poin harus angka' })
+  @Min(1, { message: 'Poin minimal 1' })
+  @Max(100, { message: 'Poin maksimal 100' })
+  poin: number;
+}
+
+export class UpdateJenisPelanggaranDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  nama?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  poin?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  aktif?: boolean;
 }
 
 export class UpdatePelanggaranDto {
