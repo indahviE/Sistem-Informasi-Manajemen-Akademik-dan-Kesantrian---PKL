@@ -36,8 +36,9 @@ export class CreateSantriDto {
   @IsString()
   waliId?: string;
 
+  @IsOptional()
   @IsInt({ message: 'Tahun masuk harus angka' })
-  tahunMasuk: number;
+  tahunMasuk?: number;
 }
 
 export class UpdateSantriDto {

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../services/api_client.dart';
 import '../../services/app_scope.dart';
+import '../../services/tahun_ajaran.dart';
 import '../ui_utils.dart';
 import '../santri/santri_ui.dart' show SC;
 
@@ -275,6 +276,7 @@ class _RaporScreenState extends State<RaporScreen> {
   List<dynamic> _santri = [];
   bool _loading = true;
   String? _error;
+  String? _taAktif;
 
   String _q = '';
   String _kelas = 'SEMUA';
@@ -303,13 +305,16 @@ class _RaporScreenState extends State<RaporScreen> {
       _error = null;
     });
     try {
-      final res = await AppScope.of(context).api.get('${ApiUrl.rapor}/santri');
+      final api = AppScope.of(context).api;
+      final ta = await tahunAjaranAktifNama(api);
+      final res = await api.get('${ApiUrl.rapor}/santri');
       final items = res is List
           ? res
           : ((res as Map<String, dynamic>)['items'] as List? ?? []);
       if (!mounted) return;
       setState(() {
         _santri = items;
+        _taAktif = ta;
         _loading = false;
       });
     } on ApiException catch (e) {
@@ -329,11 +334,8 @@ class _RaporScreenState extends State<RaporScreen> {
     }
   }
 
-  String _periodeSekarang() {
-    final n = DateTime.now();
-    if (n.month >= 7) return '${n.year}/${n.year + 1} - Ganjil';
-    return '${n.year - 1}/${n.year} - Genap';
-  }
+  String _periodeSekarang() =>
+      '${labelTahunAjaran(_taAktif)} - ${semesterBerjalan()}';
 
   List<String> get _daftarKelas {
     final set = <String>{};

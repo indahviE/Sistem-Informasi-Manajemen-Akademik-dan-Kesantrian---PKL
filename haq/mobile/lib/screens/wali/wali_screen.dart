@@ -6,11 +6,11 @@ import '../ui_utils.dart';
 import '../santri/santri_ui.dart' show SC, SantriAvatar, SPill, statusColors;
 import '../santri/santri_detail_screen.dart';
 import 'rapor_wali_screen.dart';
+import 'wali_ui.dart';
 
 class _WS {
   _WS._();
   static Color get primary => SC.primary;
-  static Color get mint => SC.mint;
   static Color get sage => SC.sage;
 
   static const gold = Color(0xFFC5A059);
@@ -22,16 +22,15 @@ class _WS {
   static const inkSecondary = Color(0xFF475569);
   static const border = Color(0xFFEAE6DC);
 
-  static const successBg = Color(0xFFE8F5E9);
   static const successText = Color(0xFF1B5E20);
-  static const pendingBg = Color(0xFFFFF8E1);
   static const pendingText = Color(0xFFB78103);
-  static const errorBg = Color(0xFFFEE2E2);
   static const errorText = Color(0xFF991B1B);
 }
 
 List<Map<String, dynamic>> _asList(dynamic res) {
-  final raw = res is List ? res : (res is Map ? (res['data'] ?? res['items']) : null);
+  final raw = res is List
+      ? res
+      : (res is Map ? (res['data'] ?? res['items']) : null);
   if (raw is! List) return [];
   return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
 }
@@ -64,18 +63,20 @@ class _WaliScreenState extends State<WaliScreen> {
   String? _selectedSantriId;
 
   bool _detailLoading = false;
-  List<Map<String, dynamic>> _nilai = [];
+  final Map<String, List<Map<String, dynamic>>> _nilaiPerAnak = {};
   List<Map<String, dynamic>> _absensi = [];
   List<Map<String, dynamic>> _tahfidz = [];
   bool _nilaiErr = false;
+  bool _nilaiLoading = false;
+  bool _nilaiSemuaTahun = false;
   bool _absensiErr = false;
   bool _tahfidzErr = false;
 
   /// Anak yang sedang dipilih (fallback ke anak pertama).
   Map<String, dynamic> get _anakTerpilih => _anak.firstWhere(
-        (a) => '${a['id']}' == _selectedSantriId,
-        orElse: () => _anak.first,
-      );
+    (a) => '${a['id']}' == _selectedSantriId,
+    orElse: () => _anak.first,
+  );
 
   @override
   void initState() {
@@ -100,10 +101,13 @@ class _WaliScreenState extends State<WaliScreen> {
         _loading = false;
       });
       if (_selectedSantriId != null) _loadDetail(_selectedSantriId!);
+      _loadNilaiSemuaAnak();
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e is ApiException ? e.message : 'Terjadi kesalahan tak terduga: $e';
+          _error = e is ApiException
+              ? e.message
+              : 'Terjadi kesalahan tak terduga: $e';
           _loading = false;
         });
       }
@@ -122,7 +126,9 @@ class _WaliScreenState extends State<WaliScreen> {
       Map<String, String>? tambahan,
     }) async {
       try {
-        return _asList(await api.get(url, query: {'santriId': id, ...?tambahan}));
+        return _asList(
+          await api.get(url, query: {'santriId': id, ...?tambahan}),
+        );
       } catch (e) {
         debugPrint('GAGAL muat $url: $e');
         return null;
@@ -130,24 +136,63 @@ class _WaliScreenState extends State<WaliScreen> {
     }
 
     final hasil = await Future.wait([
-      ambil(ApiUrl.nilai, tambahan: {'tahunAjaranId': 'semua'}),
       ambil(ApiUrl.absensi),
       ambil(ApiUrl.tahfidz),
     ]);
     if (!mounted || _selectedSantriId != id) return;
 
-    int byTanggal(Map<String, dynamic> a, Map<String, dynamic> b, List<String> keys) =>
-        _first(b, keys).compareTo(_first(a, keys));
+    int byTanggal(
+      Map<String, dynamic> a,
+      Map<String, dynamic> b,
+      List<String> keys,
+    ) => _first(b, keys).compareTo(_first(a, keys));
 
     setState(() {
-      _nilaiErr = hasil[0] == null;
-      _absensiErr = hasil[1] == null;
-      _tahfidzErr = hasil[2] == null;
-      _nilai = (hasil[0] ?? [])..sort((a, b) => byTanggal(a, b, ['tanggal']));
-      _absensi = (hasil[1] ?? [])..sort((a, b) => byTanggal(a, b, ['tanggal']));
-      _tahfidz = hasil[2] ?? []; // urutan dari server (tanggalSetor desc, createdAt desc)
+      _absensiErr = hasil[0] == null;
+      _tahfidzErr = hasil[1] == null;
+      _absensi = (hasil[0] ?? [])..sort((a, b) => byTanggal(a, b, ['tanggal']));
+      _tahfidz =
+          hasil[1] ??
+          []; // urutan dari server (tanggalSetor desc, createdAt desc)
       _detailLoading = false;
     });
+  }
+
+  Future<void> _loadNilaiSemuaAnak() async {
+    final api = AppScope.of(context).api;
+    if (mounted) setState(() => _nilaiLoading = true);
+    try {
+      final res = await api.get(
+        ApiUrl.nilai,
+        query: _nilaiSemuaTahun ? {'tahunAjaranId': 'semua'} : null,
+      );
+      final grouped = <String, List<Map<String, dynamic>>>{};
+      for (final n in _asList(res)) {
+        final santriId =
+            (n['santriId'] ??
+                    (n['santri'] is Map ? n['santri']['id'] : null) ??
+                    '')
+                .toString();
+        if (santriId.isEmpty) continue;
+        grouped.putIfAbsent(santriId, () => []).add(n);
+      }
+      if (!mounted) return;
+      setState(() {
+        _nilaiPerAnak
+          ..clear()
+          ..addAll(grouped);
+        _nilaiErr = false;
+        _nilaiLoading = false;
+      });
+    } catch (e) {
+      debugPrint('GAGAL muat nilai semua anak: $e');
+      if (mounted) {
+        setState(() {
+          _nilaiErr = true;
+          _nilaiLoading = false;
+        });
+      }
+    }
   }
 
   // -------------------------------------------------------------------
@@ -159,11 +204,20 @@ class _WaliScreenState extends State<WaliScreen> {
         Icon(icon, size: 18, color: _WS.primary),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(text,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _WS.ink)),
+          child: Text(
+            text,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: _WS.ink,
+            ),
+          ),
         ),
         if (trailing != null)
-          Text(trailing, style: const TextStyle(fontSize: 11.5, color: _WS.inkSecondary)),
+          Text(
+            trailing,
+            style: const TextStyle(fontSize: 11.5, color: _WS.inkSecondary),
+          ),
       ],
     );
   }
@@ -177,7 +231,10 @@ class _WaliScreenState extends State<WaliScreen> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: _WS.border),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
     );
   }
 
@@ -187,7 +244,10 @@ class _WaliScreenState extends State<WaliScreen> {
       child: Text(
         text,
         textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 12.5, color: error ? _WS.errorText : _WS.inkSecondary),
+        style: TextStyle(
+          fontSize: 12.5,
+          color: error ? _WS.errorText : _WS.inkSecondary,
+        ),
       ),
     );
   }
@@ -195,7 +255,8 @@ class _WaliScreenState extends State<WaliScreen> {
   void _bukaProfil(Map<String, dynamic> a) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => SantriDetailScreen(santriId: '${a['id']}', readOnly: true),
+        builder: (_) =>
+            SantriDetailScreen(santriId: '${a['id']}', readOnly: true),
       ),
     );
   }
@@ -213,7 +274,9 @@ class _WaliScreenState extends State<WaliScreen> {
           final id = '${a['id']}';
           final selected = _selectedSantriId == id;
           final nama = '${a['nama'] ?? 'Santri'}'.trim();
-          final inisial = nama.isEmpty ? '?' : nama.characters.first.toUpperCase();
+          final inisial = nama.isEmpty
+              ? '?'
+              : nama.characters.first.toUpperCase();
           final namaDepan = nama.split(' ').first;
 
           return GestureDetector(
@@ -237,7 +300,9 @@ class _WaliScreenState extends State<WaliScreen> {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: selected ? Colors.white.withOpacity(0.16) : _WS.sage,
+                      color: selected
+                          ? Colors.white.withOpacity(0.16)
+                          : _WS.sage,
                     ),
                     child: Text(
                       inisial,
@@ -271,7 +336,8 @@ class _WaliScreenState extends State<WaliScreen> {
     final a = _anakTerpilih;
     final nama = '${a['nama'] ?? 'Santri'}';
     final nis = '${a['nis'] ?? '-'}';
-    final kelas = (a['kelas'] is Map ? a['kelas']['namaKelas'] : null)?.toString();
+    final kelas = (a['kelas'] is Map ? a['kelas']['namaKelas'] : null)
+        ?.toString();
     final status = a['status']?.toString();
 
     return Container(
@@ -306,7 +372,10 @@ class _WaliScreenState extends State<WaliScreen> {
                   height: 140,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white.withOpacity(0.08), width: 1.5),
+                    border: Border.all(
+                      color: Colors.white.withOpacity(0.08),
+                      width: 1.5,
+                    ),
                   ),
                 ),
               ),
@@ -361,7 +430,12 @@ class _WaliScreenState extends State<WaliScreen> {
                                 fg: Colors.white,
                               ),
                               if (kelas != null && kelas.trim().isNotEmpty)
-                                SPill(kelas, icon: Icons.class_outlined, bg: SC.mint, fg: SC.primary),
+                                SPill(
+                                  kelas,
+                                  icon: Icons.class_outlined,
+                                  bg: SC.mint,
+                                  fg: SC.primary,
+                                ),
                               if (status != null && status.isNotEmpty)
                                 SPill(
                                   status,
@@ -382,7 +456,11 @@ class _WaliScreenState extends State<WaliScreen> {
                         color: Colors.white.withOpacity(0.12),
                         border: Border.all(color: SC.gold.withOpacity(0.6)),
                       ),
-                      child: const Icon(Icons.arrow_forward_rounded, size: 18, color: SC.gold),
+                      child: const Icon(
+                        Icons.arrow_forward_rounded,
+                        size: 18,
+                        color: SC.gold,
+                      ),
                     ),
                   ],
                 ),
@@ -418,21 +496,39 @@ class _WaliScreenState extends State<WaliScreen> {
                 Container(
                   width: 40,
                   height: 40,
-                  decoration: BoxDecoration(color: _WS.sage, shape: BoxShape.circle),
-                  child: Icon(Icons.description_outlined, size: 20, color: _WS.primary),
+                  decoration: BoxDecoration(
+                    color: _WS.sage,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.description_outlined,
+                    size: 20,
+                    color: _WS.primary,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Rapor Digital',
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _WS.ink)),
+                      const Text(
+                        'Rapor Digital',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: _WS.ink,
+                        ),
+                      ),
                       const SizedBox(height: 2),
-                      Text('Lihat rapor ${anak['nama'] ?? 'santri'} yang sudah terbit',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5, color: _WS.inkSecondary)),
+                      Text(
+                        'Lihat rapor ${anak['nama'] ?? 'santri'} yang sudah terbit',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: _WS.inkSecondary,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -462,36 +558,36 @@ class _WaliScreenState extends State<WaliScreen> {
     const cAlpa = _WS.errorText;
 
     Widget baris(String label, int v, Color c) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 5),
-          child: Row(
-            children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(color: c, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: _WS.inkSecondary,
-                  ),
-                ),
-              ),
-              Text(
-                '$v',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: _WS.ink,
-                ),
-              ),
-            ],
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(color: c, shape: BoxShape.circle),
           ),
-        );
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: _WS.inkSecondary,
+              ),
+            ),
+          ),
+          Text(
+            '$v',
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              color: _WS.ink,
+            ),
+          ),
+        ],
+      ),
+    );
 
     return _card([
       if (_absensiErr)
@@ -568,7 +664,11 @@ class _WaliScreenState extends State<WaliScreen> {
           ),
           child: Row(
             children: [
-              const Icon(Icons.event_note_outlined, size: 15, color: _WS.inkSecondary),
+              const Icon(
+                Icons.event_note_outlined,
+                size: 15,
+                color: _WS.inkSecondary,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -588,63 +688,89 @@ class _WaliScreenState extends State<WaliScreen> {
   }
 
   // ----- Tahfidz -----
-Widget _tahfidzTile(Map<String, dynamic> t) {
-  final juz = _first(t, ['juz']);
-  final hal = _first(t, ['halaman']);
-  final tgl = _tgl(_first(t, ['tanggalSetor', 'tanggal']));
-  final cat = _first(t, ['catatanUstadz', 'catatan']);
-  final rentang = _rentangAyat(t);
-  final jenis = _huruf(_first(t, ['jenis']));
-  final kualitas = _huruf(_first(t, ['kualitas']));
+  Widget _tahfidzTile(Map<String, dynamic> t) {
+    final juz = _first(t, ['juz']);
+    final hal = _first(t, ['halaman']);
+    final tgl = _tgl(_first(t, ['tanggalSetor', 'tanggal']));
+    final cat = _first(t, ['catatanUstadz', 'catatan']);
+    final rentang = _rentangAyat(t);
+    final jenis = _huruf(_first(t, ['jenis']));
+    final kualitas = _huruf(_first(t, ['kualitas']));
 
-  // Halaman hanya ditampilkan untuk data lama, karena di data baru nilainya estimasi.
-  final judul = rentang.isNotEmpty
-      ? rentang
-      : 'Juz ${juz.isEmpty ? '-' : juz}${hal.isEmpty ? '' : ' • Hal. $hal'}';
-  final meta = [
-    if (rentang.isNotEmpty && juz.isNotEmpty) 'Juz $juz',
-    if (jenis.isNotEmpty) jenis,
-    if (kualitas.isNotEmpty) kualitas,
-    tgl,
-  ].join(' • ');
+    // Halaman hanya ditampilkan untuk data lama, karena di data baru nilainya estimasi.
+    final judul = rentang.isNotEmpty
+        ? rentang
+        : 'Juz ${juz.isEmpty ? '-' : juz}${hal.isEmpty ? '' : ' • Hal. $hal'}';
+    final meta = [
+      if (rentang.isNotEmpty && juz.isNotEmpty) 'Juz $juz',
+      if (jenis.isNotEmpty) jenis,
+      if (kualitas.isNotEmpty) kualitas,
+      tgl,
+    ].join(' • ');
 
-  return Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 40,
-          height: 40,
-          alignment: Alignment.center,
-          decoration: const BoxDecoration(color: _WS.goldSurface, shape: BoxShape.circle),
-          child: Text(juz.isEmpty ? '-' : juz,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _WS.gold)),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(judul,
-                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: _WS.ink)),
-              const SizedBox(height: 2),
-              Text(meta, style: const TextStyle(fontSize: 11.5, color: _WS.inkSecondary)),
-              if (cat.isNotEmpty) ...[
-                const SizedBox(height: 3),
-                Text(cat,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+              color: _WS.goldSurface,
+              shape: BoxShape.circle,
+            ),
+            child: Text(
+              juz.isEmpty ? '-' : juz,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: _WS.gold,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  judul,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: _WS.ink,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  meta,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: _WS.inkSecondary,
+                  ),
+                ),
+                if (cat.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    cat,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                        fontSize: 11.5, fontStyle: FontStyle.italic, color: _WS.inkSecondary)),
+                      fontSize: 11.5,
+                      fontStyle: FontStyle.italic,
+                      color: _WS.inkSecondary,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-      ],
-    ),
-  );
-}
+        ],
+      ),
+    );
+  }
 
   Widget _tahfidzSection() {
     final items = _tahfidz.take(5).toList();
@@ -662,52 +788,156 @@ Widget _tahfidzTile(Map<String, dynamic> t) {
   }
 
   // ----- Nilai -----
-  Widget _nilaiTile(Map<String, dynamic> n) {
-    final v = n['nilai'] is num ? (n['nilai'] as num).toDouble() : double.tryParse('${n['nilai']}') ?? 0;
-    final fg = v >= 85 ? _WS.successText : (v >= 70 ? _WS.pendingText : _WS.errorText);
-    final bg = v >= 85 ? _WS.successBg : (v >= 70 ? _WS.pendingBg : _WS.errorBg);
-    final mapel = (n['mapel'] is Map ? n['mapel']['namaMapel'] : null)?.toString() ?? '';
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-            child: Text(v.toStringAsFixed(0),
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: fg)),
+  Widget _nilaiSection() {
+    final toggle = Row(
+      children: [
+        _nilaiToggleChip('Tahun aktif', !_nilaiSemuaTahun),
+        const SizedBox(width: 8),
+        _nilaiToggleChip('Semua tahun', _nilaiSemuaTahun),
+        const Spacer(),
+        if (_nilaiLoading)
+          SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: _WS.primary,
+            ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(mapel, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _WS.ink)),
-                const SizedBox(height: 2),
-                Text('${n['jenis'] ?? ''} • ${_tgl(n['tanggal'])}',
-                    style: const TextStyle(fontSize: 11.5, color: _WS.inkSecondary)),
-              ],
+      ],
+    );
+
+    if (_nilaiErr) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          toggle,
+          const SizedBox(height: 10),
+          WaliCard(child: _info('Nilai belum bisa dimuat.', error: true)),
+        ],
+      );
+    }
+
+    final anak = _anakTerpilih;
+    final rows =
+        _nilaiPerAnak['${anak['id']}'] ?? const <Map<String, dynamic>>[];
+
+    if (_nilaiLoading && rows.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          toggle,
+          const SizedBox(height: 10),
+          WaliCard(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: _WS.primary,
+                  ),
+                ),
+              ),
             ),
           ),
         ],
-      ),
+      );
+    }
+
+    if (rows.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          toggle,
+          const SizedBox(height: 10),
+          const WaliEmpty(
+            message: 'Belum ada nilai untuk anak Anda pada periode ini.',
+            icon: Icons.grade_outlined,
+          ),
+        ],
+      );
+    }
+
+    final perMapel = <String, List<Map<String, dynamic>>>{};
+    for (final n in rows) {
+      final mapelId =
+          (n['mapelId'] ?? (n['mapel'] is Map ? n['mapel']['id'] : null) ?? '')
+              .toString();
+      perMapel.putIfAbsent(mapelId, () => []).add(n);
+    }
+
+    DateTime? terbaru(List<Map<String, dynamic>> list) {
+      DateTime? max;
+      for (final n in list) {
+        final t = DateTime.tryParse('${n['tanggal']}')?.toLocal();
+        if (t == null) continue;
+        if (max == null || t.isAfter(max)) max = t;
+      }
+      return max;
+    }
+
+    final mapelList = perMapel.entries.toList()
+      ..sort((a, b) {
+        final da = terbaru(a.value);
+        final db = terbaru(b.value);
+        if (da == null && db == null) return 0;
+        if (da == null) return 1;
+        if (db == null) return -1;
+        return db.compareTo(da);
+      });
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        toggle,
+        const SizedBox(height: 10),
+        for (final entry in mapelList)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _NilaiMapelCard(
+              entries: entry.value,
+              semuaTahun: _nilaiSemuaTahun,
+            ),
+          ),
+      ],
     );
   }
 
-  Widget _nilaiSection() {
-    return _card([
-      if (_nilaiErr)
-        _info('Nilai belum bisa dimuat.', error: true)
-      else if (_nilai.isEmpty)
-        _info('Belum ada nilai untuk santri ini.')
-      else
-        for (int i = 0; i < _nilai.length; i++) ...[
-          if (i > 0) const Divider(height: 1, color: _WS.border),
-          _nilaiTile(_nilai[i]),
-        ],
-    ]);
+  Widget _nilaiToggleChip(String label, bool selected) {
+    return Material(
+      color: selected ? _WS.primary : _WS.surface,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: _nilaiLoading
+            ? null
+            : () {
+                final baru = label == 'Semua tahun';
+                if (baru == _nilaiSemuaTahun) return;
+                setState(() => _nilaiSemuaTahun = baru);
+                _loadNilaiSemuaAnak();
+              },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: selected ? _WS.primary : _WS.border),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'Nunito',
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: selected ? Colors.white : _WS.inkSecondary,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   // -------------------------------------------------------------------
@@ -754,7 +984,11 @@ Widget _tahfidzTile(Map<String, dynamic> t) {
               const SizedBox(height: 10),
               _kehadiranSection(),
               const SizedBox(height: 20),
-              _title(Icons.auto_stories_outlined, 'Tahfidz', trailing: 'Setoran terbaru'),
+              _title(
+                Icons.auto_stories_outlined,
+                'Tahfidz',
+                trailing: 'Setoran terbaru',
+              ),
               const SizedBox(height: 10),
               _tahfidzSection(),
               const SizedBox(height: 20),
@@ -780,6 +1014,288 @@ Widget _tahfidzTile(Map<String, dynamic> t) {
 }
 
 /// Donat bersegmen untuk komposisi kehadiran (hadir / izin / sakit / alpa).
+class _NilaiMapelCard extends StatefulWidget {
+  final List<Map<String, dynamic>> entries;
+  final bool semuaTahun;
+
+  const _NilaiMapelCard({required this.entries, required this.semuaTahun});
+
+  @override
+  State<_NilaiMapelCard> createState() => _NilaiMapelCardState();
+}
+
+class _NilaiMapelCardState extends State<_NilaiMapelCard> {
+  bool _buka = false;
+
+  static DateTime? _tanggal(Map<String, dynamic> n) =>
+      DateTime.tryParse('${n['tanggal']}')?.toLocal();
+
+  @override
+  Widget build(BuildContext context) {
+    final entries = widget.entries;
+    final nilaiall = [for (final n in entries) angkaNilai(n['nilai'])];
+    final rata = nilaiall.isEmpty
+        ? 0.0
+        : nilaiall.reduce((a, b) => a + b) / nilaiall.length;
+
+    final urut = [...entries]
+      ..sort((a, b) {
+        final da = _tanggal(a);
+        final db = _tanggal(b);
+        if (da != null && db != null && da != db) return db.compareTo(da);
+        if (da == null && db != null) return 1;
+        if (da != null && db == null) return -1;
+        final ua = (a['urutan'] as num?)?.toInt() ?? 0;
+        final ub = (b['urutan'] as num?)?.toInt() ?? 0;
+        return ub.compareTo(ua);
+      });
+
+    final latest = urut.isEmpty ? null : urut.first;
+    final latestNilai = latest == null ? null : angkaNilai(latest['nilai']);
+    final trend = latestNilai == null ? null : latestNilai - rata;
+
+    final mapel =
+        (entries.first['mapel'] is Map
+                ? entries.first['mapel']['namaMapel']
+                : null)
+            ?.toString() ??
+        'Mata pelajaran';
+
+    final perTanggal = <String, List<Map<String, dynamic>>>{};
+    for (final n in urut) {
+      final t = _tanggal(n);
+      final key = t == null
+          ? '-'
+          : '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+      perTanggal.putIfAbsent(key, () => []).add(n);
+    }
+
+    return WaliCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: WU.goldSurface,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: WU.gold.withOpacity(0.25)),
+                ),
+                child: const Center(
+                  child: Icon(
+                    Icons.menu_book_rounded,
+                    size: 20,
+                    color: WU.gold,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      mapel,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: 'Nunito',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: WU.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${entries.length} penilaian • terakhir ${latest == null ? '-' : tanggalIndo(_tanggal(latest))}',
+                      style: const TextStyle(
+                        fontFamily: 'Nunito',
+                        fontSize: 11,
+                        color: WU.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                children: [
+                  ScoreBadge(value: rata, size: 44),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'rata-rata',
+                    style: TextStyle(
+                      fontFamily: 'Nunito',
+                      fontSize: 9.5,
+                      color: WU.inkSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: (rata / 100).clamp(0.0, 1.0).toDouble(),
+              minHeight: 6,
+              backgroundColor: WU.surfaceDim,
+              valueColor: AlwaysStoppedAnimation<Color>(warnaNilai(rata)),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              if (trend != null) ...[
+                Icon(
+                  trend >= 0
+                      ? Icons.trending_up_rounded
+                      : Icons.trending_down_rounded,
+                  size: 14,
+                  color: trend >= 0 ? WU.successText : WU.errorText,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  trend >= 0 ? 'Di atas rata-rata' : 'Di bawah rata-rata',
+                  style: TextStyle(
+                    fontFamily: 'Nunito',
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: trend >= 0 ? WU.successText : WU.errorText,
+                  ),
+                ),
+              ],
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () => setState(() => _buka = !_buka),
+                icon: Icon(
+                  _buka ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                  size: 18,
+                ),
+                label: Text(
+                  _buka ? 'Tutup riwayat' : 'Riwayat (${entries.length})',
+                  style: const TextStyle(
+                    fontFamily: 'Nunito',
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                style: TextButton.styleFrom(
+                  foregroundColor: WU.primary,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ],
+          ),
+          AnimatedCrossFade(
+            firstChild: const SizedBox(width: double.infinity),
+            secondChild: Column(
+              children: [
+                const Divider(height: 14, color: WU.border),
+                for (final entry in perTanggal.entries)
+                  _riwayatTanggal(entry.value),
+              ],
+            ),
+            crossFadeState: _buka
+                ? CrossFadeState.showSecond
+                : CrossFadeState.showFirst,
+            duration: const Duration(milliseconds: 180),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _riwayatTanggal(List<Map<String, dynamic>> rows) {
+    final t = _tanggal(rows.first);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.calendar_today_rounded,
+                size: 11,
+                color: WU.gold,
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  labelHari(t),
+                  style: const TextStyle(
+                    fontFamily: 'Nunito',
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: WU.inkSecondary,
+                  ),
+                ),
+              ),
+              if (widget.semuaTahun)
+                Text(
+                  'TA ${taDariTanggal(t)}',
+                  style: const TextStyle(
+                    fontFamily: 'Nunito',
+                    fontSize: 10,
+                    color: WU.inkSecondary,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          for (final n in rows) _riwayatBaris(n, jumlah: rows.length),
+        ],
+      ),
+    );
+  }
+
+  Widget _riwayatBaris(Map<String, dynamic> n, {required int jumlah}) {
+    final v = angkaNilai(n['nilai']);
+    final jenis = labelJenisNilai(n['jenis']);
+    final skill = labelSkillNilai(n['skill']);
+    final urutan = (n['urutan'] as num?)?.toInt();
+    final sesi = (jumlah > 1 && skill.isEmpty) ? 'Sesi ${urutan ?? 1}' : null;
+    final label = skill.isNotEmpty ? '$jenis • $skill' : jenis;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(
+            child: Wrap(
+              spacing: 5,
+              runSpacing: 4,
+              children: [
+                WaliPill(label: label, bg: WU.surfaceDim, fg: WU.inkSecondary),
+                if (sesi != null)
+                  WaliPill(label: sesi, bg: WU.goldSurface, fg: WU.gold),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          WaliPill(
+            label: v.toStringAsFixed(0),
+            bg: latarNilai(v),
+            fg: warnaNilai(v),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _DonutPainter extends CustomPainter {
   final List<double> values;
   final List<Color> colors;
@@ -829,25 +1345,122 @@ class _DonutPainter extends CustomPainter {
   bool shouldRepaint(covariant _DonutPainter old) =>
       old.values != values || old.colors != colors || old.track != track;
 }
+
 const _namaSurat = [
-  "Al-Fatihah", "Al-Baqarah", "Ali 'Imran", "An-Nisa'", "Al-Ma'idah", "Al-An'am",
-  "Al-A'raf", "Al-Anfal", "At-Taubah", "Yunus", "Hud", "Yusuf", "Ar-Ra'd", "Ibrahim",
-  "Al-Hijr", "An-Nahl", "Al-Isra'", "Al-Kahf", "Maryam", "Ta Ha", "Al-Anbiya'",
-  "Al-Hajj", "Al-Mu'minun", "An-Nur", "Al-Furqan", "Asy-Syu'ara'", "An-Naml",
-  "Al-Qasas", "Al-'Ankabut", "Ar-Rum", "Luqman", "As-Sajdah", "Al-Ahzab", "Saba'",
-  "Fatir", "Ya Sin", "As-Saffat", "Sad", "Az-Zumar", "Gafir", "Fussilat", "Asy-Syura",
-  "Az-Zukhruf", "Ad-Dukhan", "Al-Jasiyah", "Al-Ahqaf", "Muhammad", "Al-Fath",
-  "Al-Hujurat", "Qaf", "Az-Zariyat", "At-Tur", "An-Najm", "Al-Qamar", "Ar-Rahman",
-  "Al-Waqi'ah", "Al-Hadid", "Al-Mujadalah", "Al-Hasyr", "Al-Mumtahanah", "As-Saff",
-  "Al-Jumu'ah", "Al-Munafiqun", "At-Tagabun", "At-Talaq", "At-Tahrim", "Al-Mulk",
-  "Al-Qalam", "Al-Haqqah", "Al-Ma'arij", "Nuh", "Al-Jinn", "Al-Muzzammil",
-  "Al-Muddassir", "Al-Qiyamah", "Al-Insan", "Al-Mursalat", "An-Naba'", "An-Nazi'at",
-  "'Abasa", "At-Takwir", "Al-Infitar", "Al-Mutaffifin", "Al-Insyiqaq", "Al-Buruj",
-  "At-Tariq", "Al-A'la", "Al-Gasyiyah", "Al-Fajr", "Al-Balad", "Asy-Syams", "Al-Lail",
-  "Ad-Duha", "Asy-Syarh", "At-Tin", "Al-'Alaq", "Al-Qadr", "Al-Bayyinah",
-  "Az-Zalzalah", "Al-'Adiyat", "Al-Qari'ah", "At-Takasur", "Al-'Asr", "Al-Humazah",
-  "Al-Fil", "Quraisy", "Al-Ma'un", "Al-Kausar", "Al-Kafirun", "An-Nasr", "Al-Masad",
-  "Al-Ikhlas", "Al-Falaq", "An-Nas",
+  "Al-Fatihah",
+  "Al-Baqarah",
+  "Ali 'Imran",
+  "An-Nisa'",
+  "Al-Ma'idah",
+  "Al-An'am",
+  "Al-A'raf",
+  "Al-Anfal",
+  "At-Taubah",
+  "Yunus",
+  "Hud",
+  "Yusuf",
+  "Ar-Ra'd",
+  "Ibrahim",
+  "Al-Hijr",
+  "An-Nahl",
+  "Al-Isra'",
+  "Al-Kahf",
+  "Maryam",
+  "Ta Ha",
+  "Al-Anbiya'",
+  "Al-Hajj",
+  "Al-Mu'minun",
+  "An-Nur",
+  "Al-Furqan",
+  "Asy-Syu'ara'",
+  "An-Naml",
+  "Al-Qasas",
+  "Al-'Ankabut",
+  "Ar-Rum",
+  "Luqman",
+  "As-Sajdah",
+  "Al-Ahzab",
+  "Saba'",
+  "Fatir",
+  "Ya Sin",
+  "As-Saffat",
+  "Sad",
+  "Az-Zumar",
+  "Gafir",
+  "Fussilat",
+  "Asy-Syura",
+  "Az-Zukhruf",
+  "Ad-Dukhan",
+  "Al-Jasiyah",
+  "Al-Ahqaf",
+  "Muhammad",
+  "Al-Fath",
+  "Al-Hujurat",
+  "Qaf",
+  "Az-Zariyat",
+  "At-Tur",
+  "An-Najm",
+  "Al-Qamar",
+  "Ar-Rahman",
+  "Al-Waqi'ah",
+  "Al-Hadid",
+  "Al-Mujadalah",
+  "Al-Hasyr",
+  "Al-Mumtahanah",
+  "As-Saff",
+  "Al-Jumu'ah",
+  "Al-Munafiqun",
+  "At-Tagabun",
+  "At-Talaq",
+  "At-Tahrim",
+  "Al-Mulk",
+  "Al-Qalam",
+  "Al-Haqqah",
+  "Al-Ma'arij",
+  "Nuh",
+  "Al-Jinn",
+  "Al-Muzzammil",
+  "Al-Muddassir",
+  "Al-Qiyamah",
+  "Al-Insan",
+  "Al-Mursalat",
+  "An-Naba'",
+  "An-Nazi'at",
+  "'Abasa",
+  "At-Takwir",
+  "Al-Infitar",
+  "Al-Mutaffifin",
+  "Al-Insyiqaq",
+  "Al-Buruj",
+  "At-Tariq",
+  "Al-A'la",
+  "Al-Gasyiyah",
+  "Al-Fajr",
+  "Al-Balad",
+  "Asy-Syams",
+  "Al-Lail",
+  "Ad-Duha",
+  "Asy-Syarh",
+  "At-Tin",
+  "Al-'Alaq",
+  "Al-Qadr",
+  "Al-Bayyinah",
+  "Az-Zalzalah",
+  "Al-'Adiyat",
+  "Al-Qari'ah",
+  "At-Takasur",
+  "Al-'Asr",
+  "Al-Humazah",
+  "Al-Fil",
+  "Quraisy",
+  "Al-Ma'un",
+  "Al-Kausar",
+  "Al-Kafirun",
+  "An-Nasr",
+  "Al-Masad",
+  "Al-Ikhlas",
+  "Al-Falaq",
+  "An-Nas",
 ];
 
 String _surat(int? n) =>

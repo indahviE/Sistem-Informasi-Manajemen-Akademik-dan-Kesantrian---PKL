@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../services/api_client.dart';
 import '../../services/app_scope.dart';
+import '../../services/tahun_ajaran.dart';
 import '../ui_utils.dart';
 import '../santri/santri_ui.dart';
 
@@ -89,6 +90,7 @@ class _AbsensiScreenState extends State<AbsensiScreen> {
   final Map<String, String> _status = {}; // santriId -> status
   final Map<String, String> _catatan = {}; // santriId -> keterangan (hanya Izin/Sakit)
   DateTime _date = DateTime.now();
+  String? _taAktif; // nama tahun ajaran aktif dari server
   bool _loadingMeta = true;
   bool _loadingSantri = false;
   bool _saving = false;
@@ -150,6 +152,8 @@ class _AbsensiScreenState extends State<AbsensiScreen> {
     } catch (_) {
       err ??= 'Gagal memuat daftar mapel.';
     }
+
+    _taAktif = await tahunAjaranAktifNama(api);
 
     // Mapel yang dipegang per kelas (khusus ustadz).
     if (_isUstadz) {
@@ -544,15 +548,15 @@ class _AbsensiScreenState extends State<AbsensiScreen> {
   }
 
   Widget _header() {
-    final mulai = _date.month >= 7 ? _date.year : _date.year - 1;
-    final smt = _date.month >= 7 ? 'Ganjil' : 'Genap';
+    final smt = semesterBerjalan(_date);
+    final ta = labelTahunAjaran(_taAktif, _date);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text('Presensi Harian Santri',
             style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _AC.ink)),
         const SizedBox(height: 2),
-        Text('T.A. $mulai/${mulai + 1} • Semester $smt',
+        Text('T.A. $ta • Semester $smt',
             style: const TextStyle(fontSize: 12, color: _AC.inkSecondary)),
       ],
     );

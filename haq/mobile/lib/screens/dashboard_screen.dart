@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
 import '../services/app_scope.dart';
+import '../services/tahun_ajaran.dart';
 import 'ui_utils.dart';
 import 'super_admin/tenants_screen.dart'; // TODO: sesuaikan path bila struktur foldernya beda
 import 'billing/billing_admin_screen.dart'; // TODO: sesuaikan nama class/path bila beda (asumsi: BillingAdminScreen)
@@ -125,6 +126,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   // Peringatan tahun ajaran (khusus Admin). Null = tidak ada peringatan.
   String? _taPeringatan;
+
+  // Nama tahun ajaran aktif dari server (fallback: tanggal perangkat).
+  String? _taAktifNama;
 
   /// Tahun ajaran yang seharusnya berjalan sekarang (dimulai bulan Juli).
   String get _taSeharusnya {
@@ -349,9 +353,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     try {
       final api = AppScope.of(context).api;
       final res = await api.get(ApiUrl.dashboard);
+      final taAktif = await tahunAjaranAktifNama(api);
       if (!mounted) return;
       setState(() {
         _data = res as Map<String, dynamic>;
+        _taAktifNama = taAktif;
         _lastLoaded = DateTime.now();
       });
       _loadUjian();
@@ -530,7 +536,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     }
 
-    if (_pimTahunAjaran == null) _muatTahunAjaran();
+    // Selalu segarkan daftar tahun ajaran agar mengikuti toggle global.
+    _muatTahunAjaran();
     final hasil = await Future.wait<Object?>([
       ambil(ApiUrl.perizinan),
       ambil(ApiUrl.pelanggaran),
@@ -857,14 +864,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return '${days[dt.weekday % 7]}, ${dt.day} ${months[dt.month]} ${dt.year}';
   }
 
-  /// Perkiraan semester berjalan dari tanggal perangkat:
-  /// Juli-Desember = Ganjil, Januari-Juni = Genap.
-  /// Tahun ajaran dimulai bulan Juli.
+  /// Semester berjalan dari tanggal perangkat, padukan dengan tahun ajaran
+  /// aktif dari server (fallback ke perhitungan tanggal).
   String _semesterOtomatis() {
-    final now = DateTime.now();
-    final mulai = now.month >= 7 ? now.year : now.year - 1;
-    final semester = now.month >= 7 ? 'Ganjil' : 'Genap';
-    return 'Semester $semester TA $mulai/${mulai + 1}';
+    return 'Semester ${semesterBerjalan()} TA ${labelTahunAjaran(_taAktifNama)}';
   }
 
   String _kelasLabel(Map<String, dynamic> a) {

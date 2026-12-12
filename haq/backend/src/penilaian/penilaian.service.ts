@@ -87,6 +87,16 @@ function parseWaktuWib(v: string): Date {
   return new Date(`${s.replace(/\.\d+$/, '')}+07:00`);
 }
 
+// Hari ini menurut WIB, dalam format YYYY-MM-DD.
+function hariIniWib(): string {
+  return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+// Tanggal (WIB) dari string klien, dalam format YYYY-MM-DD.
+function tanggalWib(v: string): string {
+  return new Date(parseWaktuWib(v).getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
 @Injectable()
 export class PenilaianService {
   constructor(private prisma: PrismaService) {}
@@ -391,6 +401,16 @@ private async assertBolehKelolaRemedial(
     return { status, nilai: null };
   }
 
+    private assertTanggalUjianValid(tanggal?: string | null) {
+    if (!tanggal) return;
+    if (Number.isNaN(parseWaktuWib(tanggal).getTime())) {
+      throw new BadRequestException('Format tanggal ujian tidak valid.');
+    }
+    if (tanggalWib(tanggal) < hariIniWib()) {
+      throw new BadRequestException('Tanggal ujian tidak boleh sebelum hari ini.');
+    }
+  }
+
   // ===== UJIAN =====
   async findAllUjian(
     tenantId: string,
@@ -606,6 +626,7 @@ private async assertBolehKelolaRemedial(
 
   async createUjian(tenantId: string, dto: CreateUjianDto, user?: RequestUser) {
     const actor = this.actor(user);
+    this.assertTanggalUjianValid(dto.tanggal);
     const terpusat = JENIS_TERPUSAT.includes((dto.jenis ?? '').toUpperCase());
 
     if (terpusat && actor.role === Role.USTADZ) {
@@ -645,6 +666,7 @@ private async assertBolehKelolaRemedial(
     const found = await this.getUjianRingkas(tenantId, id);
     await this.assertBolehKelola(tenantId, found, actor);
     this.assertTerbuka(found);
+    this.assertTanggalUjianValid(dto.tanggal);
 
     const mapelBaru = dto.mapelId ?? found.mapelId;
     const kelasBaru = dto.kelasId ?? found.kelasId;

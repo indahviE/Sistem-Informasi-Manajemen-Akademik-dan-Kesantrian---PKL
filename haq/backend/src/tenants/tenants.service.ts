@@ -14,6 +14,7 @@ import { AuditKategori, AuditTingkat, JenisNotifikasi } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { NotifikasiService } from '../notifikasi/notifikasi.service';
 import { RequestUser } from '../common/decorators/current-user.decorator';
+import { tahunBerjalan } from '../common/tahun-ajaran.util';
 
 const STATUS_LABEL: Record<string, string> = {
   PENDING: 'Pending',
@@ -143,8 +144,13 @@ export class TenantsService {
         data: { adminAwalId: admin.id },
       });
 
+      const tahunMulai = tahunBerjalan();
       await tx.tahunAjaran.create({
-        data: { tenantId: tenant.id, nama: '2026/2027', aktif: true },
+        data: {
+          tenantId: tenant.id,
+          nama: `${tahunMulai}/${tahunMulai + 1}`,
+          aktif: true,
+        },
       });
 
       if (berkasData.length > 0) {

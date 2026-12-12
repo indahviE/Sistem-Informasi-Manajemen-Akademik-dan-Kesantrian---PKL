@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RequestUser } from '../common/decorators/current-user.decorator';
+import { tahunMasukDefaultDariNama } from '../common/tahun-ajaran.util';
 import { CreateSantriDto, QuerySantriDto, UpdateSantriDto } from './dto/santri.dto';
 
 @Injectable()
@@ -116,14 +117,25 @@ export class SantriService {
     return prefix + String(maks + 1).padStart(4, '0');
   }
 
+  /** Tahun masuk default: tahun sekarang bila masih dalam rentang TA aktif. */
+  private async tahunMasukDefault(tenantId: string): Promise<number> {
+    const ta = await this.prisma.tahunAjaran.findFirst({
+      where: { tenantId, aktif: true },
+      select: { nama: true },
+      orderBy: { nama: 'desc' },
+    });
+    return tahunMasukDefaultDariNama(ta?.nama ?? '');
+  }
+
   async create(tenantId: string, dto: CreateSantriDto) {
     const manual = dto.nis?.trim();
+    const tahunMasuk = dto.tahunMasuk ?? (await this.tahunMasukDefault(tenantId));
 
     // Coba ulang kalau dua admin menyimpan bersamaan dan NIS otomatisnya bentrok.
     for (let percobaan = 0; percobaan < 5; percobaan++) {
       const nis =
         manual ||
-        (await this.buatNisBerikutnya(tenantId, dto.tahunMasuk ?? new Date().getFullYear()));
+        (await this.buatNisBerikutnya(tenantId, tahunMasuk));
       try {
         return await this.prisma.santri.create({
           data: {
@@ -135,7 +147,7 @@ export class SantriService {
             kelasId: dto.kelasId,
             asrama: dto.asrama,
             waliId: dto.waliId,
-            tahunMasuk: dto.tahunMasuk ?? new Date().getFullYear(),
+            tahunMasuk,
           },
         });
       } catch (e: any) {

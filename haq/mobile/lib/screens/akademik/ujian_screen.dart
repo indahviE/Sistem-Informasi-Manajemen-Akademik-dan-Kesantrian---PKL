@@ -1325,12 +1325,14 @@ class _FormUjianSheetState extends State<_FormUjianSheet> {
   }
 
   Future<void> _pickJadwal() async {
-    final d = await showDatePicker(
-      context: context,
-      initialDate: _jadwal,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-    );
+    final now = DateTime.now();
+  final hariIni = DateTime(now.year, now.month, now.day);
+  final d = await showDatePicker(
+    context: context,
+    initialDate: _jadwal.isBefore(hariIni) ? hariIni : _jadwal,
+    firstDate: hariIni,
+    lastDate: DateTime(2100),
+  );
     if (d == null || !mounted) return;
     final t = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(_jadwal));
     if (!mounted) return;

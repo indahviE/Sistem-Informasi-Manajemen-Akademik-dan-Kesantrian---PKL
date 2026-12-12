@@ -154,6 +154,7 @@ class ApiUrl {
   static const ustadz = '/ustadz';
   static const kelas = '/kelas';
   static const tahunAjaran = '/tahun-ajaran';
+  static const tahunAjaranAktif = '/tahun-ajaran/aktif';
   static const mapel = '/mapel';
   static const absensi = '/absensi';
   static const nilai = '/nilai';
