@@ -1,0 +1,15 @@
+[33m3cf44d82[m[33m ([m[1;36mHEAD -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m refactor(penilaian): hapus endpoint remedial lama yang tidak dipakai klien
+[33meb567259[m fix(penilaian): validasi nilai bulk, audit remedial, dan nilai rapor remedial
+[33mff4cfda8[m th ajaran udh smua, sm nilai upset (update insert)
+[33m0be2bb66[m backend
+[33m4ebfb1ca[m santri
+[33m4d683426[m santri
+[33m1ebcb4b2[m fix(penilaian): baca jadwal remedial tanpa zona waktu sebagai WIB
+[33md73a177d[m nm
+[33m03f0bdb2[m pembaruan tenant
+[33m4ea829b1[m ubah tombol
+[33m7ea68ccb[m tombol berkas
+[33m42b07107[m alert tenant create
+[33m4c921242[m pengaturan tambah Panduan & Bantuan di layar ustadz dan mudir
+[33m16f9e657[m tenant berkas
+[33ma0cc3ffc[m vercel.json

@@ -26,6 +26,9 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     if (!user || user.status !== 'AKTIF') {
       throw new UnauthorizedException('Akun tidak aktif.');
     }
+    if (user.role !== 'SUPER_ADMIN' && (user.tenant?.status !== 'AKTIF' || user.tenant?.deletedAt)) {
+      throw new UnauthorizedException('Pondok tidak aktif.');
+    }
     return {
       userId: user.id,
       email: user.email,

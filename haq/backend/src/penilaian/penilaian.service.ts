@@ -73,6 +73,30 @@ function periodeDariTanggal(d: Date): string {
   return d.getUTCMonth() >= 6 ? `${y}/${y + 1} - Ganjil` : `${y - 1}/${y} - Genap`;
 }
 
+
+/**
+ * Baca string tanggal dari klien sebagai waktu WIB bila tidak ada penanda zona.
+ * Aplikasi mobile lama mengirim jam lokal tanpa "Z" (mis. 2026-11-30T15:30:00.000),
+ * sedangkan server berjalan di UTC sehingga jam bergeser 7 jam.
+ * String yang sudah memuat "Z" atau offset (+07:00) dipakai apa adanya.
+ */
+function parseWaktuWib(v: string): Date {
+  const s = v.trim();
+  if (/(Z|[+-]\d{2}:?\d{2})$/i.test(s)) return new Date(s);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return new Date(`${s}T00:00:00+07:00`);
+  return new Date(`${s.replace(/\.\d+$/, '')}+07:00`);
+}
+
+// Hari ini menurut WIB, dalam format YYYY-MM-DD.
+function hariIniWib(): string {
+  return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+// Tanggal (WIB) dari string klien, dalam format YYYY-MM-DD.
+function tanggalWib(v: string): string {
+  return new Date(parseWaktuWib(v).getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
 @Injectable()
 export class PenilaianService {
   constructor(private prisma: PrismaService) {}
@@ -275,11 +299,29 @@ export class PenilaianService {
     if (ujian) this.assertTerbuka(ujian);
   }
 
-  private async assertBolehKelolaByUjianId(tenantId: string, ujianId: string | null | undefined, actor: Actor) {
-    if (!ujianId) return;
-    const ujian = await this.prisma.ujian.findFirst({ where: { id: ujianId, tenantId } });
-    if (ujian) await this.assertBolehKelola(tenantId, ujian, actor);
+// Hak kelola remedial. Dengan ujian: ikut aturan ujian. Tanpa ujian (data lama/yatim):
+// ustadz hanya boleh bila ia mengajar mapel remedial itu di kelas si santri.
+private async assertBolehKelolaRemedial(
+  tenantId: string,
+  rem: { ujianId: string | null; mapelId: string | null; santriId: string },
+  actor: Actor,
+) {
+  if (actor.role !== Role.USTADZ) return;
+  if (rem.ujianId) {
+    const ujian = await this.prisma.ujian.findFirst({ where: { id: rem.ujianId, tenantId } });
+    if (!ujian) throw new NotFoundException('Ujian remedial tidak ditemukan.');
+    await this.assertBolehKelola(tenantId, ujian, actor);
+    await this.assertSantriDipegang(tenantId, ujian, actor, [rem.santriId]);
+    return;
   }
+  const santri = await this.prisma.santri.findFirst({
+    where: { id: rem.santriId, tenantId },
+    select: { kelasId: true },
+  });
+  if (!(await this.punyaPenugasan(tenantId, actor, rem.mapelId, santri?.kelasId))) {
+    throw new ForbiddenException('Anda tidak mengajar mapel ini di kelas santri tersebut.');
+  }
+}
 
     // Kelas yang dijadikan wali kelas oleh ustadz ini.
   private async kelasWaliSaya(tenantId: string, actor: Actor): Promise<string[]> {
@@ -347,13 +389,26 @@ export class PenilaianService {
   private normalisasiNilai(item: InputNilaiUjianDto): { status: StatusKehadiranUjian; nilai: number | null } {
     const status = item.status ?? StatusKehadiranUjian.HADIR;
     if (status === StatusKehadiranUjian.HADIR) {
-      if (item.nilai === undefined || item.nilai === null) {
-        throw new BadRequestException('Nilai wajib diisi untuk santri yang hadir.');
-      }
-      return { status, nilai: item.nilai };
+    if (item.nilai === undefined || item.nilai === null) {
+      throw new BadRequestException('Nilai wajib diisi untuk santri yang hadir.');
     }
+    if (Number.isNaN(item.nilai) || item.nilai < 0 || item.nilai > 100) {
+      throw new BadRequestException('Nilai harus antara 0 sampai 100.');
+    }
+    return { status, nilai: item.nilai };
+  }
     // SAKIT / IZIN / ALPA: tidak ada nilai (jalur ujian susulan, bukan "di bawah KKM")
     return { status, nilai: null };
+  }
+
+    private assertTanggalUjianValid(tanggal?: string | null) {
+    if (!tanggal) return;
+    if (Number.isNaN(parseWaktuWib(tanggal).getTime())) {
+      throw new BadRequestException('Format tanggal ujian tidak valid.');
+    }
+    if (tanggalWib(tanggal) < hariIniWib()) {
+      throw new BadRequestException('Tanggal ujian tidak boleh sebelum hari ini.');
+    }
   }
 
   // ===== UJIAN =====
@@ -462,6 +517,16 @@ export class PenilaianService {
       }
     }
 
+    // Nama pembuat: dibuatOleh hanya berisi userId, jadi cari namanya sekali untuk semua ujian
+    const pembuatIds = [...new Set(list.map((u) => u.dibuatOleh).filter((x): x is string => !!x))];
+    const pembuatUsers = pembuatIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: pembuatIds }, tenantId },
+          select: { id: true, nama: true },
+        })
+      : [];
+    const namaPembuat = new Map(pembuatUsers.map((p) => [p.id, p.nama]));
+
     return list.map((u) => {
       const batas = batasPerUjian.get(u.id);
       const totalSantri = u.kelasId
@@ -477,6 +542,7 @@ export class PenilaianService {
         kkm: u.mapel?.kkm ?? u.kkm,
         terkunci: !!u.dikunciPada,
         totalSantri,
+        dibuatOlehNama: u.dibuatOleh ? namaPembuat.get(u.dibuatOleh) ?? null : null,
       };
     });
   }
@@ -539,8 +605,16 @@ export class PenilaianService {
         })
       : undefined;
 
+    const pembuat = ujian.dibuatOleh
+      ? await this.prisma.user.findFirst({
+          where: { id: ujian.dibuatOleh, tenantId },
+          select: { nama: true },
+        })
+      : null;
+
     return {
       ...ujian,
+      dibuatOlehNama: pembuat?.nama ?? null,
       nilais,
       ...(santris ? { santris } : {}),
       // KKM efektif: ikut mata pelajaran (cadangan: KKM lama di ujian)
@@ -552,6 +626,7 @@ export class PenilaianService {
 
   async createUjian(tenantId: string, dto: CreateUjianDto, user?: RequestUser) {
     const actor = this.actor(user);
+    this.assertTanggalUjianValid(dto.tanggal);
     const terpusat = JENIS_TERPUSAT.includes((dto.jenis ?? '').toUpperCase());
 
     if (terpusat && actor.role === Role.USTADZ) {
@@ -591,6 +666,7 @@ export class PenilaianService {
     const found = await this.getUjianRingkas(tenantId, id);
     await this.assertBolehKelola(tenantId, found, actor);
     this.assertTerbuka(found);
+    this.assertTanggalUjianValid(dto.tanggal);
 
     const mapelBaru = dto.mapelId ?? found.mapelId;
     const kelasBaru = dto.kelasId ?? found.kelasId;
@@ -773,19 +849,24 @@ export class PenilaianService {
     });
   }
 
-  private async simpanNilai(tenantId: string, ujian: Ujian, dto: InputNilaiUjianDto, actor: Actor) {
-    const { status, nilai } = this.normalisasiNilai(dto);
-    const ujianId = ujian.id;
-    const lama = await this.prisma.nilaiUjian.findUnique({
-      where: { ujianId_santriId: { ujianId, santriId: dto.santriId } },
-    });
-    const berubah = !!lama && (lama.nilai !== nilai || lama.status !== status);
-    const susulan = this.adalahSusulanMasuk(lama, dto);
-    const kkm = await this.getKkm(tenantId, ujian);
+private async simpanNilai(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  ujian: Ujian,
+  dto: InputNilaiUjianDto,
+  actor: Actor,
+  kkm: number,
+) {
+  const { status, nilai } = this.normalisasiNilai(dto);
+  const ujianId = ujian.id;
+  const lama = await tx.nilaiUjian.findUnique({
+    where: { ujianId_santriId: { ujianId, santriId: dto.santriId } },
+  });
+  const berubah = !!lama && (lama.nilai !== nilai || lama.status !== status);
+  const susulan = this.adalahSusulanMasuk(lama, dto);
 
-    return this.prisma.$transaction(async (tx) => {
-      const hasil = await tx.nilaiUjian.upsert({
-        where: { ujianId_santriId: { ujianId, santriId: dto.santriId } },
+  const hasil = await tx.nilaiUjian.upsert({
+            where: { ujianId_santriId: { ujianId, santriId: dto.santriId } },
         create: {
           tenantId,
           ujianId,
@@ -827,7 +908,13 @@ export class PenilaianService {
           });
           if (rem) {
             if (rem.nilaiRemedial === null) {
-              await tx.remedial.update({ where: { id: rem.id }, data: { nilaiAwal: nilai } });
+              if (nilai >= kkm) {
+                // Nilai sudah mencapai KKM dan remedial belum dinilai,
+                // jadi remedial tidak diperlukan lagi.
+                await tx.remedial.delete({ where: { id: rem.id } });
+              } else {
+                await tx.remedial.update({ where: { id: rem.id }, data: { nilaiAwal: nilai } });
+              }
             } else if (nilai < kkm) {
               // Remedial sudah dinilai: hitung ulang nilai akhir dan statusnya
               const hitung = this.hitungRemedial(nilai, rem.nilaiRemedial, kkm);
@@ -845,7 +932,6 @@ export class PenilaianService {
         }
       }
       return hasil;
-    });
   }
 
   async inputNilaiUjian(tenantId: string, ujianId: string, dto: InputNilaiUjianDto, user?: RequestUser) {
@@ -855,8 +941,8 @@ export class PenilaianService {
     await this.assertSantri(tenantId, dto.santriId);
     await this.assertSantriDipegang(tenantId, ujian, actor, [dto.santriId]);
     await this.assertBolehInput(tenantId, ujian, [dto]);
-    return this.simpanNilai(tenantId, ujian, dto, actor);
-  }
+    const kkm = await this.getKkm(tenantId, ujian);
+    return this.prisma.$transaction((tx) => this.simpanNilai(tx, tenantId, ujian, dto, actor, kkm));  }
 
   async inputNilaiUjianBulk(tenantId: string, ujianId: string, items: InputNilaiUjianDto[], user?: RequestUser) {
     const actor = this.actor(user);
@@ -879,11 +965,19 @@ export class PenilaianService {
     // Saat terkunci, semua item harus berupa nilai susulan; kalau ada satu saja yang bukan, seluruhnya ditolak
     await this.assertBolehInput(tenantId, ujian, items);
 
+// KKM diambil sekali, lalu semua item disimpan dalam satu transaksi:
+// kalau satu gagal, seluruhnya dibatalkan.
+const kkm = await this.getKkm(tenantId, ujian);
+return this.prisma.$transaction(
+  async (tx) => {
     const hasil = [];
     for (const item of items) {
-      hasil.push(await this.simpanNilai(tenantId, ujian, item, actor));
+      hasil.push(await this.simpanNilai(tx, tenantId, ujian, item, actor, kkm));
     }
     return hasil;
+  },
+  { timeout: 30000 },
+);
   }
 
   async removeNilaiUjian(tenantId: string, ujianId: string, nilaiId: string, user?: RequestUser) {
@@ -930,15 +1024,20 @@ export class PenilaianService {
 
   async createRemedial(tenantId: string, dto: CreateRemedialDto, user?: RequestUser) {
     const actor = this.actor(user);
-    await this.assertSantri(tenantId, dto.santriId);
+    const santri = await this.assertSantri(tenantId, dto.santriId);
     if (dto.ujianId) {
       const ujian = await this.prisma.ujian.findFirst({ where: { id: dto.ujianId, tenantId } });
       if (!ujian) throw new NotFoundException('Ujian tidak ditemukan.');
       await this.assertBolehKelola(tenantId, ujian, actor);
       await this.assertSantriDipegang(tenantId, ujian, actor, [dto.santriId]);
       this.assertTerbuka(ujian);
-    }
-    return this.prisma.remedial.create({
+    } else if (actor.role === Role.USTADZ) {
+      // Tanpa ujian, ustadz harus mengajar mapel itu di kelas si santri
+      if (!(await this.punyaPenugasan(tenantId, actor, dto.mapelId, santri.kelasId))) {
+        throw new ForbiddenException('Anda tidak mengajar mapel ini di kelas santri tersebut.');
+      }
+    }    
+return this.prisma.remedial.create({
       data: {
         tenantId,
         santriId: dto.santriId,
@@ -959,7 +1058,7 @@ export class PenilaianService {
     const actor = this.actor(user);
     const found = await this.prisma.remedial.findFirst({ where: { id, tenantId } });
     if (!found) throw new NotFoundException('Remedial tidak ditemukan.');
-    await this.assertBolehKelolaByUjianId(tenantId, found.ujianId, actor);
+    await this.assertBolehKelolaRemedial(tenantId, found, actor);
     await this.assertUjianTerbukaById(tenantId, found.ujianId);
     return this.prisma.remedial.update({
       where: { id },
@@ -975,7 +1074,7 @@ export class PenilaianService {
     const actor = this.actor(user);
     const found = await this.prisma.remedial.findFirst({ where: { id, tenantId } });
     if (!found) throw new NotFoundException('Remedial tidak ditemukan.');
-    await this.assertBolehKelolaByUjianId(tenantId, found.ujianId, actor);
+    await this.assertBolehKelolaRemedial(tenantId, found, actor);
     await this.assertUjianTerbukaById(tenantId, found.ujianId);
     return this.prisma.remedial.delete({ where: { id } });
   }
@@ -1059,22 +1158,33 @@ export class PenilaianService {
       nilaiAwal: nilaiUtama.nilai,
       nilaiRemedial: nilaiRem,
       nilaiAkhir,
-      jadwal: jadwal ? new Date(jadwal) : undefined,
-      tenggat: tenggat ? new Date(tenggat) : undefined,
+      jadwal: jadwal ? parseWaktuWib(jadwal) : undefined,
+      tenggat: tenggat ? parseWaktuWib(tenggat) : undefined,
       ruang,
     };
 
-    return this.prisma.remedial.upsert({
-      where: { ujianId_santriId: { ujianId, santriId } },
-      update: data,
-      create: {
-        ...data,
-        tenantId,
-        ujianId,
-        santriId,
-        mapelId: ujian.mapelId,
-      },
-    });
+    const hasil = await this.prisma.remedial.upsert({
+  where: { ujianId_santriId: { ujianId, santriId } },
+  update: data,
+  create: { ...data, tenantId, ujianId, santriId, mapelId: ujian.mapelId },
+});
+
+await this.prisma.auditLog.create({
+  data: this.audit(
+    tenantId,
+    actor,
+    lama ? 'REMEDIAL_UBAH' : 'REMEDIAL_SIMPAN',
+    ujianId,
+    lama ? 'Remedial diubah' : 'Remedial disimpan',
+    `Remedial ${santri.nama} pada ujian "${ujian.nama}" ${lama ? 'diubah' : 'disimpan'}.`,
+    {
+      santriId,
+      lama: lama ? { nilaiRemedial: lama.nilaiRemedial, nilaiAkhir: lama.nilaiAkhir, status: lama.status } : null,
+      baru: { nilaiRemedial: nilaiRem, nilaiAkhir, status: statusFinal },
+    },
+  ),
+});
+return hasil;
   }
 
     // Santri yang boleh dibuatkan rapor oleh user ini (ustadz: hanya kelas yang ia walikan).
@@ -1155,17 +1265,18 @@ export class PenilaianService {
     const batasTanggal = rentang ? { tanggal: rentang } : {};
 
     // Nilai non-ujian: rata-rata per mapel dalam periode
-    const nilaiGroup = await this.prisma.nilai.groupBy({
-      by: ['mapelId'],
-      where: {
-        tenantId,
-        santriId: dto.santriId,
-        jenis: { in: JENIS_NILAI_RAPOR },
-        ...batasTanggal,
-      },
-      _avg: { nilai: true },
+    const nilaiHarianList = await this.prisma.nilai.findMany({
+      where: { tenantId, santriId: dto.santriId, jenis: { in: JENIS_NILAI_RAPOR }, ...batasTanggal },
+      select: { mapelId: true, jenis: true, skill: true, nilai: true, tanggal: true, urutan: true },
+      orderBy: [{ tanggal: 'asc' }, { urutan: 'asc' }],
     });
-    const harianPerMapel = new Map(nilaiGroup.map((n) => [n.mapelId, n._avg.nilai ?? 0]));
+    const nilaiHarianPerMapel = new Map<string, typeof nilaiHarianList>();
+    for (const n of nilaiHarianList) {
+      nilaiHarianPerMapel.set(n.mapelId, [...(nilaiHarianPerMapel.get(n.mapelId) ?? []), n]);
+    }
+    const harianPerMapel = new Map(
+      [...nilaiHarianPerMapel].map(([id, list]) => [id, list.reduce((s, x) => s + x.nilai, 0) / list.length]),
+    );
 
     // Ujian dalam periode: periode cocok, atau tanggal di rentang,
     // atau (ujian tanpa tanggal) dibuat dalam rentang
@@ -1189,7 +1300,8 @@ export class PenilaianService {
       },
     });
 
-    // Hasil remedial untuk ujian di periode ini: nilai akhir menggantikan nilai awal
+    // Hasil remedial untuk ujian di periode ini: nilai akhir menggantikan nilai awal,
+    // hanya jika remedial itu dihitung dari nilai awal yang masih berlaku
     const remedialList = await this.prisma.remedial.findMany({
       where: {
         tenantId,
@@ -1197,9 +1309,14 @@ export class PenilaianService {
         ujianId: { in: nilaiUjianList.map((n) => n.ujianId) },
         nilaiAkhir: { not: null },
       },
-      select: { ujianId: true, nilaiAkhir: true },
+      select: { ujianId: true, nilaiAwal: true, nilaiAkhir: true },
     });
-    const akhirMap = new Map(remedialList.map((r) => [r.ujianId as string, r.nilaiAkhir as number]));
+    const nilaiAwalMap = new Map(nilaiUjianList.map((n) => [n.ujianId, n.nilai]));
+    const akhirMap = new Map(
+      remedialList
+        .filter((r) => r.nilaiAwal === nilaiAwalMap.get(r.ujianId as string))
+        .map((r) => [r.ujianId as string, r.nilaiAkhir as number]),
+    );
 
     // Nilai ujian per mapel (pakai nilai akhir remedial kalau ada)
     const ujianPerMapel = new Map<string, number[]>();
@@ -1218,6 +1335,7 @@ export class PenilaianService {
     const namaMapel = new Map(mapels.map((m) => [m.id, m.namaMapel]));
     const kkmMapel = new Map(mapels.map((m) => [m.id, m.kkm]));
 
+    // SESUDAH
     const rata = (a: number[]) => a.reduce((s, x) => s + x, 0) / a.length;
     const mapelRingkas = semuaMapelId
       .filter((id) => namaMapel.has(id))
@@ -1234,6 +1352,13 @@ export class PenilaianService {
           mapel: namaMapel.get(id),
           kkm: kkmMapel.get(id) ?? null,
           harian: harian !== null ? Number(harian.toFixed(1)) : null,
+          // Tambahan: tiap nilai harian (key baru, layar Flutter lama tidak terpengaruh)
+          rincianHarian: (nilaiHarianPerMapel.get(id) ?? []).map((x) => ({
+            tanggal: x.tanggal.toISOString().slice(0, 10),
+            jenis: x.jenis,
+            skill: x.skill || null,
+            nilai: x.nilai,
+          })),
           ujian: ujianRata !== null ? Number(ujianRata.toFixed(1)) : null,
           rataRata: Number(akhir.toFixed(1)),
         };
@@ -1307,16 +1432,36 @@ export class PenilaianService {
   }
 
   // ===== KELULUSAN =====
-  async findAllKelulusan(tenantId: string) {
+  async findAllKelulusan(tenantId: string, user?: RequestUser) {
+    const actor = this.actor(user);
+    let batasan: Prisma.KelulusanWhereInput = {};
+    if (actor.role === Role.WALI_SANTRI) {
+      // Wali hanya melihat kelulusan anaknya sendiri
+      batasan = { santri: { waliId: { in: await this.waliIdsSaya(tenantId, actor) } } };
+    } else if (actor.role === Role.USTADZ) {
+      // Ustadz hanya melihat santri di kelas yang ia walikan (sama seperti rapor)
+      batasan = { santri: { kelasId: { in: await this.kelasWaliSaya(tenantId, actor) } } };
+    }
     return this.prisma.kelulusan.findMany({
-      where: { tenantId },
-      include: { santri: { select: { id: true, nama: true, nis: true, kelasId: true, kelas: { select: { id: true, namaKelas: true } } } } },
+      where: { tenantId, ...batasan },
+      include: {
+        santri: {
+          select: {
+            id: true,
+            nama: true,
+            nis: true,
+            kelasId: true,
+            kelas: { select: { id: true, namaKelas: true } },
+          },
+        },
+      },
       orderBy: { tanggalKelulusan: 'desc' },
     });
   }
 
-  async createKelulusan(tenantId: string, dto: CreateKelulusanDto) {
-    await this.assertSantri(tenantId, dto.santriId);
+  async createKelulusan(tenantId: string, dto: CreateKelulusanDto, user?: RequestUser) {
+    const santri = await this.assertSantri(tenantId, dto.santriId);
+    await this.assertWaliKelasSantri(tenantId, santri, this.actor(user));
     let predikat: PredikatKelulusan | undefined;
     if (dto.predikat) {
       predikat = PredikatKelulusan[dto.predikat as keyof typeof PredikatKelulusan];
@@ -1344,9 +1489,13 @@ export class PenilaianService {
     });
   }
 
-  async updateKelulusan(tenantId: string, id: string, dto: UpdateKelulusanDto) {
-    const found = await this.prisma.kelulusan.findFirst({ where: { id, tenantId } });
+  async updateKelulusan(tenantId: string, id: string, dto: UpdateKelulusanDto, user?: RequestUser) {
+    const found = await this.prisma.kelulusan.findFirst({
+      where: { id, tenantId },
+      include: { santri: { select: { kelasId: true } } },
+    });
     if (!found) throw new NotFoundException('Data kelulusan tidak ditemukan.');
+    await this.assertWaliKelasSantri(tenantId, found.santri, this.actor(user));
     let predikat: PredikatKelulusan | undefined;
     if (dto.predikat) {
       predikat = PredikatKelulusan[dto.predikat as keyof typeof PredikatKelulusan];

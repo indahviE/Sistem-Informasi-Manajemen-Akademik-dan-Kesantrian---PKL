@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RequestUser } from '../common/decorators/current-user.decorator';
+import { tahunMasukDefaultDariNama } from '../common/tahun-ajaran.util';
 import { CreateSantriDto, QuerySantriDto, UpdateSantriDto } from './dto/santri.dto';
 
 @Injectable()
@@ -96,33 +97,45 @@ export class SantriService {
     return santri;
   }
 
-  /** NIS otomatis: 11 digit, mulai 01234567890, naik 1 dari NIS terbesar di tenant. */
-  private async buatNisBerikutnya(tenantId: string): Promise<string> {
-    const AWAL = 1234567890n; // "01234567890"
-    const LEBAR = 11;
+  /** NIS otomatis: tahun masuk (4 digit) + nomor urut 4 digit per tahun, mis. 20260001. */
+  private async buatNisBerikutnya(tenantId: string, tahunMasuk: number): Promise<string> {
+    const prefix = String(tahunMasuk);
+    const pola = new RegExp(`^${prefix}\\d{4}$`);
 
     const rows = await this.prisma.santri.findMany({
-      where: { tenantId },
+      where: { tenantId, nis: { startsWith: prefix } },
       select: { nis: true },
     });
 
-    let maks: bigint | null = null;
+    let maks = 0;
     for (const r of rows) {
-      if (!/^\d{11}$/.test(r.nis)) continue; // abaikan NIS berformat lain
-      const n = BigInt(r.nis);
-      if (maks === null || n > maks) maks = n;
+      if (!pola.test(r.nis)) continue; // abaikan NIS berformat lain
+      const n = parseInt(r.nis.slice(prefix.length), 10);
+      if (n > maks) maks = n;
     }
 
-    const berikut = maks === null ? AWAL : maks + 1n;
-    return berikut.toString().padStart(LEBAR, '0');
+    return prefix + String(maks + 1).padStart(4, '0');
+  }
+
+  /** Tahun masuk default: tahun sekarang bila masih dalam rentang TA aktif. */
+  private async tahunMasukDefault(tenantId: string): Promise<number> {
+    const ta = await this.prisma.tahunAjaran.findFirst({
+      where: { tenantId, aktif: true },
+      select: { nama: true },
+      orderBy: { nama: 'desc' },
+    });
+    return tahunMasukDefaultDariNama(ta?.nama ?? '');
   }
 
   async create(tenantId: string, dto: CreateSantriDto) {
     const manual = dto.nis?.trim();
+    const tahunMasuk = dto.tahunMasuk ?? (await this.tahunMasukDefault(tenantId));
 
     // Coba ulang kalau dua admin menyimpan bersamaan dan NIS otomatisnya bentrok.
     for (let percobaan = 0; percobaan < 5; percobaan++) {
-      const nis = manual || (await this.buatNisBerikutnya(tenantId));
+      const nis =
+        manual ||
+        (await this.buatNisBerikutnya(tenantId, tahunMasuk));
       try {
         return await this.prisma.santri.create({
           data: {
@@ -134,7 +147,7 @@ export class SantriService {
             kelasId: dto.kelasId,
             asrama: dto.asrama,
             waliId: dto.waliId,
-            tahunMasuk: dto.tahunMasuk,
+            tahunMasuk,
           },
         });
       } catch (e: any) {

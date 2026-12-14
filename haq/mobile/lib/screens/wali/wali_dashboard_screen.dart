@@ -649,6 +649,13 @@ class _WaliBodyState extends State<WaliBody> {
     final izin = _numOf(sources, ['izinAktif', 'perizinanAktif', 'izinBerjalan']);
     final juz = _numOf(sources, ['juzTahfidz', 'hafalanJuz', 'totalJuz']);
 
+    final statistik = widget.data['statistik'] is Map
+        ? Map<String, dynamic>.from(widget.data['statistik'] as Map)
+        : <String, dynamic>{};
+    final rataNilai = statistik['rataRataNilai'] is num
+        ? (statistik['rataRataNilai'] as num).toDouble()
+        : null;
+
     final menu = <Widget>[
       _MenuTile(
         icon: Icons.family_restroom,
@@ -761,6 +768,22 @@ class _WaliBodyState extends State<WaliBody> {
             accent: _WD.gold,
             onTap: () => widget.onNavigate('Perizinan'),
           ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _MiniStat(
+                icon: Icons.grade_outlined,
+                label: 'Nilai',
+                value: rataNilai != null ? rataNilai.toStringAsFixed(1) : null,
+                unit: 'Rata-rata',
+                caption: 'Rata-rata nilai seluruh anak',
+                accent: _WD.primary,
+                onTap: () => widget.onNavigate('Anak Saya'),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 26),
         _title('Pantau Perkembangan', trailing: 'Hanya baca'),

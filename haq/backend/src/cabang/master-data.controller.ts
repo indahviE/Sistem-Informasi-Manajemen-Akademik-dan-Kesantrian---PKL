@@ -101,7 +101,7 @@ export class MasterDataController {
   }
 
   // ===== Tahun Ajaran =====
-  @Roles(Role.ADMIN, Role.PIMPINAN)
+  @Roles(Role.ADMIN, Role.PIMPINAN, Role.USTADZ, Role.MUSYRIF)
   @Get('tahun-ajaran')
   findAllTahunAjaran(@TenantId() tenantId: string) {
     return this.masterService.findAllTahunAjaran(tenantId);

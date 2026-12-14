@@ -7,12 +7,14 @@ import {
 import { Cron, CronExpression } from '@nestjs/schedule';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
-import { Role, TenantStatus } from '@prisma/client';
-import { SignupTenantDto, UpdateBrandingDto } from './dto/tenant.dto';
+import { Prisma, Role, TenantStatus } from '@prisma/client';
+import { createHmac, timingSafeEqual } from 'crypto';
+import { BerkasDto, SignupTenantDto, UpdateBrandingDto } from './dto/tenant.dto';
 import { AuditKategori, AuditTingkat, JenisNotifikasi } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { NotifikasiService } from '../notifikasi/notifikasi.service';
 import { RequestUser } from '../common/decorators/current-user.decorator';
+import { tahunBerjalan } from '../common/tahun-ajaran.util';
 
 const STATUS_LABEL: Record<string, string> = {
   PENDING: 'Pending',
@@ -20,6 +22,36 @@ const STATUS_LABEL: Record<string, string> = {
   SUSPENDED: 'Suspended',
   ARCHIVED: 'Diarsipkan',
 };
+
+const BERKAS_MAX_BYTES = 2 * 1024 * 1024;
+const BERKAS_LINK_TTL_MS = 5 * 60 * 1000;
+
+function parseBerkas(b: BerkasDto) {
+  const m = /^data:([\w/+.-]+);base64,([\s\S]+)$/.exec(b.data);
+  if (!m) throw new BadRequestException(`Berkas "${b.nama}" tidak valid.`);
+
+  const mime = m[1].toLowerCase();
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length === 0 || buf.length > BERKAS_MAX_BYTES) {
+    throw new BadRequestException(`Ukuran berkas "${b.nama}" maksimal 2MB.`);
+  }
+
+  const cocok =
+    (mime === 'application/pdf' && buf.subarray(0, 4).toString('latin1') === '%PDF') ||
+    (mime === 'image/png' && buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) ||
+    (mime === 'image/jpeg' && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff);
+  if (!cocok) {
+    throw new BadRequestException(`Isi berkas "${b.nama}" tidak sesuai formatnya.`);
+  }
+
+  return {
+    nama: b.nama,
+    namaFile: b.namaFile.replace(/[\\/\r\n"]/g, '_'),
+    mime,
+    ukuran: buf.length,
+    data: buf,
+  };
+}
 
 @Injectable()
 export class TenantsService {
@@ -32,12 +64,22 @@ export class TenantsService {
     private notifikasi: NotifikasiService,
   ) {}
 
-  async isSlugAvailable(kodeTenant: string): Promise<boolean> {
-    if (!kodeTenant?.trim()) return false;
+  async checkSlug(
+    kodeTenant: string,
+  ): Promise<{ available: boolean; reason?: 'PANJANG'; message?: string }> {
+    const kode = (kodeTenant ?? '').trim();
+    if (kode.length < 3 || kode.length > 30) {
+      return {
+        available: false,
+        reason: 'PANJANG',
+        message: 'Kode tenant harus 3 sampai 30 karakter.',
+      };
+    }
+    if (!/^[a-z0-9-]+$/.test(kode)) return { available: false };
     const existing = await this.prisma.tenant.findUnique({
-      where: { kodeTenant: kodeTenant.trim() },
+      where: { kodeTenant: kode },
     });
-    return !existing;
+    return { available: !existing };
   }
 
   async signup(dto: SignupTenantDto, ip?: string) {
@@ -60,19 +102,31 @@ export class TenantsService {
     const autoApprove = platformSetting?.autoApproveTenant ?? false;
     const initialStatus = autoApprove ? TenantStatus.AKTIF : TenantStatus.PENDING;
 
+    // Validasi berkas dulu, supaya kalau ada yang tidak valid belum ada data yang dibuat
+    const berkasData = (dto.berkas ?? []).map(parseBerkas);
+
     const passwordHash = await bcrypt.hash(dto.adminPassword, 10);
 
     const result = await this.prisma.$transaction(async (tx) => {
-      const tenant = await tx.tenant.create({
-        data: {
-          kodeTenant: dto.kodeTenant,
-          namaPondok: dto.namaPondok,
-          logoUrl: dto.logoUrl,
-          alamat: dto.alamat,
-          karakteristik: dto.karakteristik,
-          status: initialStatus,
-        },
-      });
+      const tenant = await tx.tenant
+        .create({
+          data: {
+            kodeTenant: dto.kodeTenant,
+            namaPondok: dto.namaPondok,
+            logoUrl: dto.logoUrl,
+            alamat: dto.alamat,
+            karakteristik: dto.karakteristik,
+            status: initialStatus,
+          },
+        })
+        .catch((e: any) => {
+          // Pengecekan di atas lolos untuk dua pendaftar bersamaan,
+          // tapi @unique di database menolak yang kedua.
+          if (e?.code === 'P2002') {
+            throw new ConflictException('Kode tenant sudah dipakai. Pilih kode lain.');
+          }
+          throw e;
+        });
 
       const admin = await tx.user.create({
         data: {
@@ -81,6 +135,7 @@ export class TenantsService {
           email: dto.adminEmail,
           passwordHash,
           role: Role.ADMIN,
+          noHp: dto.adminPhone?.trim() || null,
         },
       });
 
@@ -89,9 +144,20 @@ export class TenantsService {
         data: { adminAwalId: admin.id },
       });
 
+      const tahunMulai = tahunBerjalan();
       await tx.tahunAjaran.create({
-        data: { tenantId: tenant.id, nama: '2026/2027', aktif: true },
+        data: {
+          tenantId: tenant.id,
+          nama: `${tahunMulai}/${tahunMulai + 1}`,
+          aktif: true,
+        },
       });
+
+      if (berkasData.length > 0) {
+        await tx.tenantBerkas.createMany({
+          data: berkasData.map((b) => ({ ...b, tenantId: tenant.id })),
+        });
+      }
 
       return {
         id: tenant.id,
@@ -137,7 +203,11 @@ export class TenantsService {
       orderBy: { tanggalDaftar: 'desc' },
       include: {
         _count: { select: { users: true, santris: true, kelas: true } },
-        adminAwal: { select: { nama: true, email: true } },
+        adminAwal: { select: { nama: true, email: true, noHp: true } },
+        berkas: {
+          select: { id: true, nama: true, namaFile: true, mime: true, ukuran: true },
+          orderBy: { createdAt: 'asc' },
+        },
       },
     });
     return tenants.map((t) => ({
@@ -147,6 +217,7 @@ export class TenantsService {
       jumlahKelas: t._count.kelas,
       adminNama: t.adminAwal?.nama,
       adminEmail: t.adminAwal?.email,
+      adminPhone: t.adminAwal?.noHp,
     }));
   }
 
@@ -319,7 +390,7 @@ export class TenantsService {
       where: { id: tenantId },
       include: {
         _count: { select: { users: true, santris: true, kelas: true, ustadzs: true } },
-        adminAwal: { select: { nama: true, email: true } },
+        adminAwal: { select: { nama: true, email: true, noHp: true } },
       },
     });
     if (!tenant) throw new NotFoundException('Tenant tidak ditemukan.');
@@ -327,7 +398,52 @@ export class TenantsService {
       ...tenant,
       adminNama: tenant.adminAwal?.nama,
       adminEmail: tenant.adminAwal?.email,
+      adminPhone: tenant.adminAwal?.noHp,
     };
+  }
+
+    // ===========================================================================
+  // Berkas legalitas — link sementara bertanda tangan HMAC
+  // ===========================================================================
+
+  private berkasSecret(): string {
+    const secret = process.env.BERKAS_LINK_SECRET || process.env.JWT_SECRET;
+    if (!secret) throw new Error('BERKAS_LINK_SECRET / JWT_SECRET belum diset.');
+    return secret;
+  }
+
+  private tandatangani(payload: string): string {
+    return createHmac('sha256', this.berkasSecret()).update(payload).digest('base64url');
+  }
+
+  async buatLinkBerkas(berkasId: string) {
+    const ada = await this.prisma.tenantBerkas.findUnique({
+      where: { id: berkasId },
+      select: { id: true },
+    });
+    if (!ada) throw new NotFoundException('Berkas tidak ditemukan.');
+
+    const payload = `${berkasId}.${Date.now() + BERKAS_LINK_TTL_MS}`;
+    return { token: `${payload}.${this.tandatangani(payload)}` };
+  }
+
+  async ambilBerkasDenganToken(token: string) {
+    const bagian = (token ?? '').split('.');
+    if (bagian.length !== 3) throw new BadRequestException('Link berkas tidak valid.');
+
+    const [id, exp, sig] = bagian;
+    const benar = Buffer.from(this.tandatangani(`${id}.${exp}`));
+    const diberi = Buffer.from(sig);
+    if (benar.length !== diberi.length || !timingSafeEqual(benar, diberi)) {
+      throw new BadRequestException('Link berkas tidak valid.');
+    }
+    if (Number(exp) < Date.now()) {
+      throw new BadRequestException('Link berkas sudah kedaluwarsa. Buka ulang dari aplikasi.');
+    }
+
+    const berkas = await this.prisma.tenantBerkas.findUnique({ where: { id } });
+    if (!berkas) throw new NotFoundException('Berkas tidak ditemukan.');
+    return berkas;
   }
 
   async getBranding(kodeTenant: string) {
@@ -347,6 +463,7 @@ export class TenantsService {
   }
 
   async getMyBranding(tenantId: string) {
+    if (!tenantId) throw new NotFoundException('Akun ini tidak terhubung ke pondok mana pun.');
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
       select: {
@@ -461,6 +578,64 @@ export class TenantsService {
     }));
   }
 
+  /**
+   * Hapus SEMUA data satu pondok dalam satu transaksi. Urutan penting: relasi
+   * wajib ke tenant memakai Restrict (default Prisma), jadi tabel anak harus
+   * dihapus sebelum induknya. Log audit sengaja TIDAK dihapus (jejak audit).
+   * Kalau menambah model baru yang punya tenantId, tambahkan juga di sini.
+   */
+  private async hapusSemuaDataTenant(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+  ): Promise<void> {
+    const where = { where: { tenantId } };
+
+    // 1. Data turunan santri, akademik, dan pengajaran
+    await tx.nilaiUjian.deleteMany(where);
+    await tx.remedial.deleteMany(where);
+    await tx.rapor.deleteMany(where);
+    await tx.kelulusan.deleteMany(where);
+    await tx.konseling.deleteMany(where);
+    await tx.pembinaanKarakter.deleteMany(where);
+    await tx.pembinaanIbadah.deleteMany(where);
+    await tx.keadaanDarurat.deleteMany(where);
+    await tx.rekamMedis.deleteMany(where);
+    await tx.absensi.deleteMany(where);
+    await tx.nilai.deleteMany(where);
+    await tx.capaianTahfidz.deleteMany(where);
+    await tx.pelanggaran.deleteMany(where);
+    await tx.perizinan.deleteMany(where);
+    await tx.kesehatanLog.deleteMany(where);
+    await tx.kunjunganWali.deleteMany(where);
+    await tx.jurnalMengajar.deleteMany(where);
+    await tx.ustadzMengajar.deleteMany(where);
+    await tx.ujian.deleteMany(where);
+
+    // 2. PPDB
+    await tx.placementTest.deleteMany(where);
+    await tx.pendaftaran.deleteMany(where);
+
+    // 3. Entitas induk
+    await tx.santri.deleteMany(where);
+    await tx.waliSantri.deleteMany(where);
+    await tx.kelas.deleteMany(where);
+    await tx.ustadz.deleteMany(where);
+    await tx.silabus.deleteMany(where);
+    await tx.rpp.deleteMany(where);
+    await tx.mataPelajaran.deleteMany(where);
+    await tx.kurikulum.deleteMany(where);
+    await tx.tahunAjaran.deleteMany(where);
+    await tx.tataTertib.deleteMany(where);
+
+    // 4. Langganan, notifikasi, berkas, pengguna, lalu tenant itu sendiri
+    await tx.invoice.deleteMany(where);
+    await tx.subscription.deleteMany(where);
+    await tx.notifikasi.deleteMany(where);
+    await tx.tenantBerkas.deleteMany(where);
+    await tx.user.deleteMany(where); // harus sebelum tenant, supaya tidak jadi user tanpa tenant
+    await tx.tenant.delete({ where: { id: tenantId } });
+  }
+
   async hapusPermanen(tenantId: string, actor?: RequestUser, ip?: string) {
     const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
     if (!tenant) throw new NotFoundException('Tenant tidak ditemukan.');
@@ -468,10 +643,8 @@ export class TenantsService {
       throw new BadRequestException('Pindahkan tenant ke sampah terlebih dahulu sebelum menghapus permanen.');
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.tahunAjaran.deleteMany({ where: { tenantId } });
-      await tx.user.deleteMany({ where: { tenantId } });
-      await tx.tenant.delete({ where: { id: tenantId } });
+    await this.prisma.$transaction((tx) => this.hapusSemuaDataTenant(tx, tenantId), {
+      timeout: 60_000, // default 5 detik, kurang untuk pondok yang datanya banyak
     });
 
     await this.audit.log({
@@ -503,11 +676,14 @@ export class TenantsService {
     if (expired.length === 0) return;
 
     for (const tenant of expired) {
-      await this.prisma.$transaction(async (tx) => {
-        await tx.tahunAjaran.deleteMany({ where: { tenantId: tenant.id } });
-        await tx.user.deleteMany({ where: { tenantId: tenant.id } });
-        await tx.tenant.delete({ where: { id: tenant.id } });
-      });
+      try {
+        await this.prisma.$transaction((tx) => this.hapusSemuaDataTenant(tx, tenant.id), {
+          timeout: 60_000,
+        });
+      } catch (e) {
+        console.error(`Auto-purge gagal untuk tenant ${tenant.kodeTenant}:`, e);
+        continue; // lanjut ke tenant berikutnya
+      }
 
       await this.audit.log({
         action: 'TENANT_AUTO_PURGE',
@@ -537,6 +713,7 @@ export class TenantsService {
     const expired = await this.prisma.tenant.findMany({
       where: {
         status: TenantStatus.PENDING,
+        deletedAt: null,
         tanggalDaftar: { lt: batasWaktu },
       },
     });

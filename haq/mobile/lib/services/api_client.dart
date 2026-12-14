@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class ApiException implements Exception {
@@ -88,7 +89,8 @@ class ApiClient {
             res = await http.delete(uri, headers: headers).timeout(const Duration(seconds: 20));
         }
       } catch (e) {
-        throw ApiException(0, 'Tidak dapat terhubung ke server. Periksa jaringan Anda.');
+        debugPrint('API ERROR [$method $uri]: $e');
+        throw ApiException(0, 'Tidak dapat terhubung ke server. Periksa jaringan Anda.\n($uri)\n$e');
       }
 
       // Coba refresh sekali saat 401
@@ -152,6 +154,7 @@ class ApiUrl {
   static const ustadz = '/ustadz';
   static const kelas = '/kelas';
   static const tahunAjaran = '/tahun-ajaran';
+  static const tahunAjaranAktif = '/tahun-ajaran/aktif';
   static const mapel = '/mapel';
   static const absensi = '/absensi';
   static const nilai = '/nilai';
@@ -193,7 +196,9 @@ class ApiUrl {
 
   static const jurnalMengajar = '/jurnal-mengajar';
 
-  static const tenantSlugCheck = '/tenants/check-slug'; 
+  static const tenantSlugCheck = '/tenants/check-slug';
+  static String tenantBerkasLink(String id) => '/tenants/berkas/$id/link';
+  static const tenantBerkasFile = '/tenants/berkas/file'; 
 
   static const auditLog = '/audit-log';
   static const auditLogPondok = '/audit-log/pondok';

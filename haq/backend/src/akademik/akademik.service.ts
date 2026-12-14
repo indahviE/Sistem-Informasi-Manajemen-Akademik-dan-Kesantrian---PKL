@@ -10,7 +10,8 @@ import {
 } from './dto/akademik.dto';
 import { RequestUser } from '../common/decorators/current-user.decorator';
 import { juzEndAbs, juzStartAbs, toAbs, validateSetoran } from './quran-meta';
-import { JenisNilai, Role } from '@prisma/client';
+import { JenisNilai, Prisma, Role } from '@prisma/client';
+import { pageArgs } from '../common/pagination';
 
 @Injectable()
 export class AkademikService {
@@ -20,16 +21,27 @@ export class AkademikService {
     return this.prisma.santri.findFirst({ where: { id: santriId, tenantId } });
   }
 
+  /**
+   * Menyusun filter santriId.
+   * - allowedSantriIds undefined -> tidak dibatasi (admin/pimpinan/dst)
+   * - allowedSantriIds ada       -> hanya boleh santri di daftar itu
+   *   (wali = anaknya, ustadz = santri binaan)
+   */
+  private scopeSantri(santriId?: string, allowedSantriIds?: string[]) {
+    if (!allowedSantriIds) return santriId ? { santriId } : {};
+    if (santriId) {
+      if (!allowedSantriIds.includes(santriId)) {
+        throw new ForbiddenException('Anda tidak berhak melihat data santri ini.');
+      }
+      return { santriId };
+    }
+    return { santriId: { in: allowedSantriIds } };
+  }
+
   // ===== Absensi =====
   async findAllAbsensi(tenantId: string, query: QueryAbsensiDto, allowedSantriIds?: string[]) {
     // Wali: hanya boleh melihat anaknya sendiri
-    const santriFilter = allowedSantriIds
-      ? query.santriId
-        ? { santriId: query.santriId }
-        : { santriId: { in: allowedSantriIds } }
-      : query.santriId
-        ? { santriId: query.santriId }
-        : {};
+    const santriFilter = this.scopeSantri(query.santriId, allowedSantriIds);
 
     const where: any = {
       tenantId,
@@ -46,14 +58,24 @@ export class AkademikService {
         : {}),
     };
 
-    return this.prisma.absensi.findMany({
+    const include = {
+      santri: { select: { id: true, nama: true, nis: true, kelas: { select: { namaKelas: true } } } },
+      mapel: { select: { id: true, namaMapel: true } },
+    };
+    // id ikut diurutkan supaya urutan stabil antar halaman
+    const orderBy: Prisma.AbsensiOrderByWithRelationInput[] = [{ tanggal: 'desc' }, { id: 'desc' }];
+
+    const pg = pageArgs(query.page, query.perPage);
+    const items = await this.prisma.absensi.findMany({
       where,
-      include: {
-        santri: { select: { id: true, nama: true, nis: true, kelas: { select: { namaKelas: true } } } },
-        mapel: { select: { id: true, namaMapel: true } },
-      },
-      orderBy: { tanggal: 'desc' },
+      include,
+      orderBy,
+      ...(pg ? { skip: pg.skip, take: pg.take } : {}),
     });
+    if (!pg) return items; // mode lama: array biasa
+
+    const total = await this.prisma.absensi.count({ where });
+    return { items, total, page: pg.page, perPage: pg.perPage };
   }
 
   async createAbsensi(tenantId: string, dto: CreateAbsensiDto, user: RequestUser) {
@@ -167,6 +189,23 @@ export class AkademikService {
     return { count: itemMap.size, message: 'Absensi massal disimpan.' };
   }
 
+  // ===== Detail kelas (daftar santri) =====
+  async findKelasDetail(tenantId: string, id: string) {
+    const kelas = await this.prisma.kelas.findFirst({
+      where: { id, tenantId },
+      include: {
+        waliKelas: { select: { id: true, nama: true } },
+        santris: {
+          select: { id: true, nis: true, nama: true, jenisKelamin: true, status: true },
+          orderBy: { nama: 'asc' },
+        },
+        _count: { select: { santris: true } },
+      },
+    });
+    if (!kelas) throw new NotFoundException('Kelas tidak ditemukan.');
+    return kelas;
+  }
+
   // ===== Nilai =====
   async findAllNilai(
     tenantId: string,
@@ -175,42 +214,68 @@ export class AkademikService {
     jenis?: JenisNilai,
     allowedSantriIds?: string[],
     tahunAjaranId?: string,
+    page?: number,
+    perPage?: number,
   ) {
     // Wali: hanya boleh melihat anaknya sendiri
-    const santriFilter = allowedSantriIds
-      ? santriId
-        ? { santriId }
-        : { santriId: { in: allowedSantriIds } }
-      : santriId
-        ? { santriId }
-        : {};
+    const santriFilter = this.scopeSantri(santriId, allowedSantriIds);
 
     // Default: tahun ajaran aktif. Kirim "semua" untuk melihat seluruh tahun.
     let taFilter = {};
     if (tahunAjaranId !== 'semua') {
       const taId = tahunAjaranId ?? (await this.tahunAjaranAktifId(tenantId));
-      if (taId) taFilter = { tahunAjaranId: taId };
+      // Nilai lama (sebelum kolom tahunAjaranId ada) bernilai null; tetap ikut tampil.
+      if (taId) taFilter = { OR: [{ tahunAjaranId: taId }, { tahunAjaranId: null }] };
     }
 
-    return this.prisma.nilai.findMany({
-      where: {
-        tenantId,
-        ...santriFilter,
-        ...taFilter,
-        ...(mapelId ? { mapelId } : {}),
-        ...(jenis ? { jenis } : {}),
-      },
-      include: {
-        santri: { select: { id: true, nama: true, nis: true } },
-        mapel: { select: { id: true, namaMapel: true } },
-      },
-      orderBy: { tanggal: 'desc' },
+    const where: Prisma.NilaiWhereInput = {
+      tenantId,
+      ...santriFilter,
+      ...taFilter,
+      ...(mapelId ? { mapelId } : {}),
+      ...(jenis ? { jenis } : {}),
+    };
+    const include = {
+      santri: { select: { id: true, nama: true, nis: true } },
+      mapel: { select: { id: true, namaMapel: true } },
+    };
+    const orderBy: Prisma.NilaiOrderByWithRelationInput[] = [{ tanggal: 'desc' }, { id: 'desc' }];
+
+    const pg = pageArgs(page, perPage);
+    const items = await this.prisma.nilai.findMany({
+      where,
+      include,
+      orderBy,
+      ...(pg ? { skip: pg.skip, take: pg.take } : {}),
     });
+    if (!pg) return items;
+
+    const total = await this.prisma.nilai.count({ where });
+    return { items, total, page: pg.page, perPage: pg.perPage };
   }
 
   /** Skill hanya berlaku untuk BAHASA_ARAB; selain itu selalu "" supaya unique tetap konsisten. */
   private normalSkill(jenis: JenisNilai, skill?: string): string {
     return jenis === 'BAHASA_ARAB' ? (skill?.trim().toLowerCase() ?? '') : '';
+  }
+
+// SESUDAH
+  /**
+   * Urutan nilai pada hari yang sama. Urutan dari klien dipakai apa adanya;
+   * tambahBaru = urutan berikutnya setelah yang terbesar; selain itu urutan 1
+   * (perilaku lama: input ulang menimpa nilai sesi itu).
+   */
+  private async urutanNilai(
+    key: { santriId: string; mapelId: string; jenis: JenisNilai; skill: string; tanggal: Date; tahunAjaranId: string },
+    urutan?: number,
+    tambahBaru?: boolean,
+  ): Promise<number> {
+    if (urutan) return urutan;
+    if (!tambahBaru) return 1;
+    const maks = await this.prisma.nilai.aggregate({ _max: { urutan: true }, where: key });
+    const berikut = (maks._max.urutan ?? 0) + 1;
+    if (berikut > 20) throw new BadRequestException('Satu hari maksimal 20 nilai untuk mapel dan jenis yang sama.');
+    return berikut;
   }
 
   /** ID tahun ajaran yang sedang aktif di pondok ini (null kalau belum ada). */
@@ -223,22 +288,40 @@ export class AkademikService {
     return ta?.id ?? null;
   }
 
-  // DIUBAH: dari create() menjadi upsert(), supaya nilai yang sama di hari yang
-  // sama tidak lagi error karena unique constraint (santri + mapel + jenis + tanggal).
+  /** Tahun ajaran tujuan input: pilihan user (harus milik tenant) atau yang aktif. */
+  private async resolveTahunAjaranId(tenantId: string, supplied?: string): Promise<string> {
+    if (supplied) {
+      const ta = await this.prisma.tahunAjaran.findFirst({
+        where: { id: supplied, tenantId },
+        select: { id: true },
+      });
+      if (!ta) throw new NotFoundException('Tahun ajaran tidak ditemukan di pondok ini.');
+      return ta.id;
+    }
+    const aktif = await this.tahunAjaranAktifId(tenantId);
+    if (!aktif) throw new BadRequestException('Tahun ajaran aktif belum diatur.');
+    return aktif;
+  }
+
+  // SESUDAH
+  // Nilai harian: satu hari boleh lebih dari satu nilai (kolom urutan).
+  // Tanpa urutan/tambahBaru, perilaku lama tetap: input ulang menimpa nilai urutan 1.
   async createNilai(tenantId: string, dto: CreateNilaiDto, user: RequestUser) {
     await this.assertSantriInTenant(tenantId, dto.santriId);
     await this.assertUstadzMengajar(tenantId, user, dto.mapelId, [dto.santriId]);
     const tanggal = new Date(String(dto.tanggal).slice(0, 10)); // tanggal saja, tanpa jam
+    if (Number.isNaN(tanggal.getTime())) throw new BadRequestException('Tanggal tidak valid.');
     const skill = this.normalSkill(dto.jenis, dto.skill);
-    const tahunAjaranId = await this.tahunAjaranAktifId(tenantId);
+    const tahunAjaranId = await this.resolveTahunAjaranId(tenantId, dto.tahunAjaranId);
+    const urutan = await this.urutanNilai(
+      { santriId: dto.santriId, mapelId: dto.mapelId, jenis: dto.jenis, skill, tanggal, tahunAjaranId },
+      dto.urutan,
+      dto.tambahBaru,
+    );
     return this.prisma.nilai.upsert({
       where: {
-        santriId_mapelId_jenis_skill_tanggal: {
-          santriId: dto.santriId,
-          mapelId: dto.mapelId,
-          jenis: dto.jenis,
-          skill,
-          tanggal,
+        santriId_mapelId_jenis_skill_tanggal_tahunAjaranId_urutan: {
+          santriId: dto.santriId, mapelId: dto.mapelId, jenis: dto.jenis, skill, tanggal, tahunAjaranId, urutan,
         },
       },
       create: {
@@ -248,6 +331,7 @@ export class AkademikService {
         tahunAjaranId,
         jenis: dto.jenis,
         skill,
+        urutan,
         nilai: dto.nilai,
         keterangan: dto.keterangan,
         tanggal,
@@ -257,7 +341,6 @@ export class AkademikService {
         nilai: dto.nilai,
         keterangan: dto.keterangan,
         inputOleh: user.userId,
-        tahunAjaranId,
       },
     });
   }
@@ -292,7 +375,7 @@ export class AkademikService {
   }
 
   // BARU: simpan banyak nilai sekaligus. Satu transaksi, upsert per santri.
-  // Tanggal selalu hari ini menurut WIB (ditentukan server, bukan dari HP).
+  // Tanggal sesi diambil dari kiriman; kalau kosong memakai hari ini menurut WIB.
   async bulkNilai(tenantId: string, dto: BulkNilaiDto, user: RequestUser) {
     const mapel = await this.prisma.mataPelajaran.findFirst({
       where: { id: dto.mapelId, tenantId },
@@ -311,22 +394,45 @@ export class AkademikService {
     }
     await this.assertUstadzMengajar(tenantId, user, dto.mapelId, ids);
 
-    const tanggal = this.tanggalHariIniWib();
+    const tanggal = dto.tanggal
+      ? new Date(String(dto.tanggal).slice(0, 10))
+      : this.tanggalHariIniWib();
+    if (Number.isNaN(tanggal.getTime())) throw new BadRequestException('Tanggal tidak valid.');
+    if (tanggal > this.tanggalHariIniWib()) {
+      throw new BadRequestException('Tanggal tidak boleh di masa depan.');
+    }
+    // SESUDAH
     const skill = this.normalSkill(dto.jenis, dto.skill);
-    const tahunAjaranId = await this.tahunAjaranAktifId(tenantId);
+    const tahunAjaranId = await this.resolveTahunAjaranId(tenantId, dto.tahunAjaranId);
+
+    // Urutan per santri dihitung dulu (nilai ke-n pada hari yang sama)
+    const urutanPerSantri = new Map<string, number>();
+    for (const item of itemMap.values()) {
+      urutanPerSantri.set(
+        item.santriId,
+        await this.urutanNilai(
+          { santriId: item.santriId, mapelId: dto.mapelId, jenis: dto.jenis, skill, tanggal, tahunAjaranId },
+          dto.urutan,
+          dto.tambahBaru,
+        ),
+      );
+    }
 
     // Satu transaksi: semua tersimpan, atau tidak sama sekali
     await this.prisma.$transaction(
       [...itemMap.values()].map((item) => {
         const keterangan = item.catatan?.trim() || null;
+        const urutan = urutanPerSantri.get(item.santriId) as number;
         return this.prisma.nilai.upsert({
           where: {
-            santriId_mapelId_jenis_skill_tanggal: {
+            santriId_mapelId_jenis_skill_tanggal_tahunAjaranId_urutan: {
               santriId: item.santriId,
               mapelId: dto.mapelId,
               jenis: dto.jenis,
               skill,
               tanggal,
+              tahunAjaranId,
+              urutan,
             },
           },
           create: {
@@ -336,12 +442,13 @@ export class AkademikService {
             tahunAjaranId,
             jenis: dto.jenis,
             skill,
+            urutan,
             nilai: item.nilai,
             keterangan,
             tanggal,
             inputOleh: user.userId,
           },
-          update: { nilai: item.nilai, keterangan, inputOleh: user.userId, tahunAjaranId },
+          update: { nilai: item.nilai, keterangan, inputOleh: user.userId },
         });
       }),
     );
@@ -397,18 +504,9 @@ export class AkademikService {
     // Ustadz hanya boleh melihat santri binaannya
     if (user?.role === Role.USTADZ) {
       allowed = await this.santriIdsBinaan(tenantId, user);
-      if (santriId && !allowed.includes(santriId)) {
-        throw new ForbiddenException('Santri ini bukan binaan Anda.');
-      }
     }
 
-    const santriFilter = allowed
-      ? santriId
-        ? { santriId }
-        : { santriId: { in: allowed } }
-      : santriId
-        ? { santriId }
-        : {};
+    const santriFilter = this.scopeSantri(santriId, allowed);
 
     return this.prisma.capaianTahfidz.findMany({
       where: { tenantId, ...santriFilter },

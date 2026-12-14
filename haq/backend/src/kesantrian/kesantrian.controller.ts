@@ -1,16 +1,18 @@
-import { Body, Controller, Get, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { KesantrianService } from './kesantrian.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser, RequestUser, TenantId } from '../common/decorators/current-user.decorator';
 import {
+  CreateJenisPelanggaranDto,
   CreateKesehatanDto,
   CreateKunjunganDto,
   CreatePelanggaranDto,
   CreatePerizinanDto,
   CreateTataTertibDto,
   QueryKesantrianDto,
+  UpdateJenisPelanggaranDto,
   UpdateKesehatanDto,
   UpdatePelanggaranDto,
   UpdatePerizinanDto,
@@ -39,6 +41,38 @@ export class KesantrianController {
   @Patch('pelanggaran/:id')
   updatePelanggaran(@TenantId() tenantId: string, @Param('id') id: string, @Body() dto: UpdatePelanggaranDto) {
     return this.kesantrianService.updatePelanggaran(tenantId, id, dto);
+  }
+
+  // ----- Jenis pelanggaran (daftar pilihan + poin) -----
+  @Roles(Role.ADMIN, Role.PIMPINAN, Role.MUSYRIF)
+  @Get('pelanggaran/jenis')
+  findAllJenisPelanggaran(@TenantId() tenantId: string) {
+    return this.kesantrianService.findAllJenisPelanggaran(tenantId);
+  }
+
+  @Roles(Role.ADMIN, Role.MUSYRIF)
+  @Post('pelanggaran/jenis')
+  createJenisPelanggaran(@TenantId() tenantId: string, @Body() dto: CreateJenisPelanggaranDto) {
+    return this.kesantrianService.createJenisPelanggaran(tenantId, dto);
+  }
+
+  @Roles(Role.ADMIN, Role.MUSYRIF)
+  @Patch('pelanggaran/jenis/:id')
+  updateJenisPelanggaran(@TenantId() tenantId: string, @Param('id') id: string, @Body() dto: UpdateJenisPelanggaranDto) {
+    return this.kesantrianService.updateJenisPelanggaran(tenantId, id, dto);
+  }
+
+  @Roles(Role.ADMIN, Role.MUSYRIF)
+  @Delete('pelanggaran/jenis/:id')
+  deleteJenisPelanggaran(@TenantId() tenantId: string, @Param('id') id: string) {
+    return this.kesantrianService.deleteJenisPelanggaran(tenantId, id);
+  }
+
+  // ----- Riwayat pelanggaran per santri (total poin + sanksi) -----
+  @Roles(Role.ADMIN, Role.PIMPINAN, Role.MUSYRIF, Role.WALI_SANTRI)
+  @Get('pelanggaran/riwayat/:santriId')
+  riwayatPelanggaran(@TenantId() tenantId: string, @Param('santriId') santriId: string, @CurrentUser() user: RequestUser) {
+    return this.kesantrianService.riwayatPelanggaran(tenantId, santriId, user);
   }
 
   // ===== Perizinan =====

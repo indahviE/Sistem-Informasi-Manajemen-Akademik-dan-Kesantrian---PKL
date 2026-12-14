@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { AkademikService } from './akademik.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -13,14 +13,14 @@ import {
   QueryAbsensiDto,
 } from './dto/akademik.dto';
 import { JenisNilai, Role } from '@prisma/client';
-import { WaliService } from '../wali/wali.service'; 
+import { WaliService } from '../wali/wali.service';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller()
 export class AkademikController {
   constructor(
     private akademikService: AkademikService,
-    private waliService: WaliService,   
+    private waliService: WaliService,
   ) {}
 
   // ===== Absensi =====
@@ -53,6 +53,13 @@ export class AkademikController {
     return this.akademikService.bulkAbsensi(tenantId, dto, user);
   }
 
+  // ===== Detail kelas (daftar santri) =====
+  @Roles(Role.ADMIN, Role.PIMPINAN, Role.USTADZ, Role.MUSYRIF)
+  @Get('kelas/:id')
+  findKelasDetail(@TenantId() tenantId: string, @Param('id') id: string) {
+    return this.akademikService.findKelasDetail(tenantId, id);
+  }
+
   // ===== Nilai =====
   @Roles(Role.ADMIN, Role.PIMPINAN, Role.USTADZ, Role.WALI_SANTRI)
   @Get('nilai')
@@ -63,6 +70,8 @@ export class AkademikController {
     @Query('mapelId') mapelId?: string,
     @Query('jenis') jenis?: JenisNilai,
     @Query('tahunAjaranId') tahunAjaranId?: string,
+    @Query('page') page?: string,        // BARU
+    @Query('perPage') perPage?: string,  // BARU
   ) {
     let allowed: string[] | undefined;
     if (user.role === Role.WALI_SANTRI) {
@@ -71,7 +80,16 @@ export class AkademikController {
         throw new ForbiddenException('Anda tidak memiliki akses ke data santri ini.');
       }
     }
-    return this.akademikService.findAllNilai(tenantId, santriId, mapelId, jenis, allowed, tahunAjaranId);
+    return this.akademikService.findAllNilai(
+      tenantId,
+      santriId,
+      mapelId,
+      jenis,
+      allowed,
+      tahunAjaranId,
+      page ? Number(page) : undefined,       // BARU
+      perPage ? Number(perPage) : undefined, // BARU
+    );
   }
 
   @Roles(Role.ADMIN, Role.USTADZ)

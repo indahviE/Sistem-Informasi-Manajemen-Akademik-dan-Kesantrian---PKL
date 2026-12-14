@@ -1,6 +1,11 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
 import '../../services/api_client.dart';
 import '../../services/app_scope.dart';
 import '../signup_screen.dart'; // reuse PColors & PText (sama seperti ppdb_form_screen)
@@ -52,6 +57,11 @@ class _PpdbListScreenState extends State<PpdbListScreen> {
   String? _error;
   String _filter = '';
 
+  String? _gelombang; // DIBUKA / DITUTUP
+  bool _togglingGelombang = false;
+  bool get _gelombangDibuka =>
+      (_gelombang ?? 'DIBUKA').toUpperCase() == 'DIBUKA';
+
   /// Ringkasan jumlah per status. Hanya diperbarui saat filter = "Semua"
   /// supaya angkanya tetap akurat walau lagi memfilter.
   Map<String, int>? _counts;
@@ -69,7 +79,10 @@ class _PpdbListScreenState extends State<PpdbListScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _load();
+      if (mounted) {
+        _load();
+        _loadGelombang();
+      }
     });
   }
 
@@ -105,6 +118,138 @@ class _PpdbListScreenState extends State<PpdbListScreen> {
     }
   }
 
+  Future<void> _loadGelombang() async {
+    try {
+      final res = await AppScope.of(context).api.get('${ApiUrl.ppdb}/pengaturan');
+      if (!mounted) return;
+      setState(() => _gelombang = (res as Map<String, dynamic>)['status']?.toString());
+    } catch (_) {
+      // Diam-diam: kartu tetap tampil dengan status bawaan.
+    }
+  }
+
+  Future<void> _toggleGelombang(bool buka) async {
+    setState(() => _togglingGelombang = true);
+    try {
+      await AppScope.of(context)
+          .api
+          .patch('${ApiUrl.ppdb}/pengaturan', {'dibuka': buka});
+      if (!mounted) return;
+      setState(() {
+        _gelombang = buka ? 'DIBUKA' : 'DITUTUP';
+        _togglingGelombang = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _togglingGelombang = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _togglingGelombang = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Gagal mengubah status pendaftaran.')));
+    }
+  }
+
+  Widget _gelombangCard() {
+    final readOnly = AppScope.of(context).user?.isPimpinan == true;
+    final buka = _gelombangDibuka;
+    final fg = buka ? PColors.successText : PColors.errorText;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 2, 16, 0),
+      child: AnimatedContainer(
+        duration: Duration(milliseconds: 200),
+        padding: EdgeInsets.fromLTRB(14, 8, 8, 8),
+        decoration: BoxDecoration(
+          color: PColors.surface,
+          borderRadius: BorderRadius.circular(9999),
+          border: Border.all(color: fg.withOpacity(0.35)),
+          boxShadow: [
+            BoxShadow(
+              color: fg.withOpacity(0.08),
+              blurRadius: 10,
+              offset: Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            // Titik status dengan lingkar lembut
+            Container(
+              width: 18,
+              height: 18,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: fg.withOpacity(0.15),
+              ),
+              child: Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: fg),
+              ),
+            ),
+            SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    buka ? 'Pendaftaran dibuka' : 'Pendaftaran ditutup',
+                    style: TextStyle(
+                      fontFamily: 'Nunito',
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: fg,
+                    ),
+                  ),
+                  Text(
+                    buka
+                        ? 'Formulir PPDB menerima pendaftar'
+                        : 'Formulir PPDB tidak menerima pendaftar',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Nunito',
+                      fontSize: 11,
+                      color: PColors.inkSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (!readOnly)
+              _togglingGelombang
+                  ? Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 14),
+                      child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+                      ),
+                    )
+                  : Transform.scale(
+                      scale: 0.8,
+                      child: Switch(
+                        value: buka,
+                        onChanged: _toggleGelombang,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        thumbColor: MaterialStatePropertyAll(Colors.white),
+                        trackOutlineColor:
+                            MaterialStatePropertyAll(Colors.transparent),
+                        activeTrackColor: PColors.successText,
+                        inactiveTrackColor: PColors.errorText.withOpacity(0.55),
+                      ),
+                    ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _openDetail(Map<String, dynamic> p) {
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => _PendaftarDetail(p: p, onChanged: _load),
@@ -129,6 +274,7 @@ class _PpdbListScreenState extends State<PpdbListScreen> {
                   total: _loading || _error != null ? null : _items.length,
                   counts: _counts,
                 ),
+                _gelombangCard(),
                 Padding(
                   padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
                   child: SingleChildScrollView(
@@ -712,6 +858,102 @@ class _PendaftarDetailState extends State<_PendaftarDetail> {
     _testHasil.dispose();
     _testCatatan.dispose();
     super.dispose();
+  }
+
+  Uint8List? _decodeDataUri(String? s) {
+    if (s == null || !s.startsWith('data:')) return null;
+    final i = s.indexOf(',');
+    if (i < 0) return null;
+    try {
+      return base64Decode(s.substring(i + 1));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _bukaDokumen(String judul, String? data) async {
+    final bytes = _decodeDataUri(data);
+    if (bytes == null || data == null) {
+      _toast('Dokumen tidak bisa dibuka', error: true);
+      return;
+    }
+    final mime = RegExp(r'^data:([^;]+);').firstMatch(data)?.group(1) ?? '';
+
+    // SESUDAH
+    if (mime.startsWith('image/')) {
+      final gambar = <_DokGambar>[];
+      var awal = 0;
+      for (final it in _dokumenList) {
+        final d = it[1];
+        final b = _decodeDataUri(d);
+        final m = RegExp(r'^data:([^;]+);').firstMatch(d ?? '')?.group(1) ?? '';
+        if (b != null && m.startsWith('image/')) {
+          if (it[0] == judul) awal = gambar.length;
+          gambar.add(_DokGambar(it[0]!, b));
+        }
+      }
+      if (!mounted) return;
+      await showDialog(
+        context: context,
+        builder: (_) => _PratinjauDokumenDialog(items: gambar, awal: awal),
+      );
+    } else if (mime == 'application/pdf') {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/${judul.replaceAll(' ', '_')}_${_p['id']}.pdf');
+      await file.writeAsBytes(bytes);
+      await OpenFilex.open(file.path);
+    } else {
+      _toast('Format dokumen tidak dikenali', error: true);
+    }
+  }
+
+  List<List<String?>> get _dokumenList => [
+        ['Pas Foto Ananda', _p['fotoUrl'] as String?],
+        ['Kartu Keluarga', _p['kartuKeluargaUrl'] as String?],
+        ['Akta Kelahiran', _p['aktaLahirUrl'] as String?],
+      ];
+
+  List<Widget> _dokumenTiles() {
+    final items = _dokumenList;
+    return [
+      for (final it in items)
+        Padding(
+          padding: EdgeInsets.only(bottom: 8),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: (it[1] ?? '').isEmpty ? null : () => _bukaDokumen(it[0]!, it[1]),
+            child: Container(
+              padding: EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: PColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: PColors.border),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.description_outlined, color: SC.primary, size: 22),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(it[0]!, style: PText.labelLg),
+                        SizedBox(height: 2),
+                        Text(
+                          (it[1] ?? '').isEmpty ? 'Belum diunggah' : 'Ketuk untuk melihat',
+                          style: PText.bodySm,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if ((it[1] ?? '').isNotEmpty)
+                    Icon(Icons.open_in_new, size: 18, color: PColors.inkSecondary),
+                ],
+              ),
+            ),
+          ),
+        ),
+    ];
   }
 
   Future<void> _simpanTest() async {
@@ -1401,6 +1643,7 @@ class _PendaftarDetailState extends State<_PendaftarDetail> {
                 icon: Icons.badge_outlined,
                 children: [
                   _infoRow(Icons.wc, 'Jenis Kelamin', jk),
+                  _infoRow(Icons.badge_outlined, 'NISN', _p['nisn'] as String? ?? ''),
                   _infoRow(Icons.cake_outlined, 'Tgl Lahir',
                       (_p['tanggalLahir'] as String? ?? '').split('T').first),
                   _infoRow(Icons.school_outlined, 'Asal Sekolah',
@@ -1416,13 +1659,23 @@ class _PendaftarDetailState extends State<_PendaftarDetail> {
                 title: 'Kontak Wali',
                 icon: Icons.contact_phone_outlined,
                 children: [
+                  _infoRow(Icons.person_outline, 'Nama Wali',
+                      _p['namaWali'] as String? ?? ''),
                   _infoRow(Icons.phone_outlined, 'No. HP', _p['noHp'] as String? ?? ''),
                   _infoRow(Icons.mail_outline, 'Email', _p['email'] as String? ?? ''),
                   _infoRow(Icons.home_outlined, 'Alamat', _p['alamat'] as String? ?? ''),
                 ],
               ),
 
-                            // ---------- Placement test ----------
+              // ---------- Dokumen ----------
+              _card(
+                title: 'Dokumen Pendaftar',
+                icon: Icons.folder_open_outlined,
+                subtitle: 'Ketuk dokumen untuk membukanya.',
+                children: _dokumenTiles(),
+              ),
+
+              // ---------- Placement test ----------
               _card(
                 title: 'Placement Test',
                 icon: Icons.quiz_outlined,
@@ -1781,6 +2034,262 @@ class _TahapanSeleksi extends StatelessWidget {
           ],
         );
       }),
+    );
+  }
+}
+
+class _DokGambar {
+  const _DokGambar(this.judul, this.bytes);
+  final String judul;
+  final Uint8List bytes;
+}
+
+class _PratinjauDokumenDialog extends StatefulWidget {
+  const _PratinjauDokumenDialog({required this.items, required this.awal});
+
+  final List<_DokGambar> items;
+  final int awal;
+
+  @override
+  State<_PratinjauDokumenDialog> createState() =>
+      _PratinjauDokumenDialogState();
+}
+
+class _PratinjauDokumenDialogState extends State<_PratinjauDokumenDialog> {
+  final _ctrl = TransformationController();
+  late int _i;
+  double _zoom = 1;
+  Size _stage = Size.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _i = widget.awal;
+    _ctrl.addListener(() {
+      final s = _ctrl.value.getMaxScaleOnAxis();
+      if ((s - _zoom).abs() > 0.01 && mounted) setState(() => _zoom = s);
+    });
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _pindah(int arah) {
+    _ctrl.value = Matrix4.identity();
+    setState(() {
+      _i += arah;
+      _zoom = 1;
+    });
+  }
+
+  void _setZoom(double s) {
+    final z = s.clamp(0.5, 4.0).toDouble();
+    final tx = _stage.width * (1 - z) / 2;
+    final ty = _stage.height * (1 - z) / 2;
+    _ctrl.value = Matrix4.translationValues(tx, ty, 0)
+      ..multiply(Matrix4.diagonal3Values(z, z, 1));
+  }
+
+  Widget _panah(IconData icon, VoidCallback onTap) {
+    return Material(
+      color: Colors.white,
+      shape: CircleBorder(side: BorderSide(color: PColors.border)),
+      child: InkWell(
+        customBorder: CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: 34,
+          height: 34,
+          child: Icon(icon, size: 20, color: PColors.ink),
+        ),
+      ),
+    );
+  }
+
+  Widget _barZoom() {
+    Widget tombol(IconData icon, VoidCallback onTap, {Color color = Colors.white}) {
+      return InkWell(
+        customBorder: CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: 32,
+          height: 32,
+          child: Icon(icon, size: 18, color: color),
+        ),
+      );
+    }
+
+    return Container(
+      padding: EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: SC.primary,
+        borderRadius: BorderRadius.circular(9999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          tombol(Icons.zoom_out, () => _setZoom(_zoom - 0.25)),
+          SizedBox(
+            width: 46,
+            child: Text(
+              '${(_zoom * 100).round()}%',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'Nunito',
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+          ),
+          tombol(Icons.zoom_in, () => _setZoom(_zoom + 0.25)),
+          Container(
+            width: 1,
+            height: 16,
+            margin: EdgeInsets.symmetric(horizontal: 4),
+            color: Colors.white30,
+          ),
+          tombol(Icons.fit_screen, () => _setZoom(1), color: PColors.gold),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final n = widget.items.length;
+    final d = widget.items[_i];
+    final tinggiStage =
+        (MediaQuery.of(context).size.height * 0.5).clamp(240.0, 360.0).toDouble();
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: EdgeInsets.all(16),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: 500),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, 14, 10, 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: SC.sage,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(Icons.description_outlined,
+                        size: 20, color: SC.primary),
+                  ),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          d.judul,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'Nunito',
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: PColors.ink,
+                          ),
+                        ),
+                        Text(
+                          'Dokumen ${_i + 1} dari $n',
+                          style: TextStyle(
+                            fontFamily: 'Nunito',
+                            fontSize: 12,
+                            color: PColors.inkSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    style: IconButton.styleFrom(
+                        backgroundColor: PColors.surfaceDim),
+                    icon: Icon(Icons.close, size: 18, color: PColors.ink),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              height: tinggiStage,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: PColors.surfaceDim,
+                border: Border(top: BorderSide(color: PColors.border)),
+              ),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: LayoutBuilder(
+                      builder: (ctx, c) {
+                        _stage = Size(c.maxWidth, c.maxHeight);
+                        return InteractiveViewer(
+                          transformationController: _ctrl,
+                          minScale: 0.5,
+                          maxScale: 4,
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(44, 16, 44, 56),
+                            child: Center(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.memory(
+                                  d.bytes,
+                                  fit: BoxFit.contain,
+                                  gaplessPlayback: true,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  if (n > 1 && _i > 0)
+                    Positioned(
+                      left: 10,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: _panah(Icons.chevron_left, () => _pindah(-1)),
+                      ),
+                    ),
+                  if (n > 1 && _i < n - 1)
+                    Positioned(
+                      right: 10,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: _panah(Icons.chevron_right, () => _pindah(1)),
+                      ),
+                    ),
+                  Positioned(
+                    bottom: 12,
+                    left: 0,
+                    right: 0,
+                    child: Center(child: _barZoom()),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

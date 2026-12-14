@@ -1,10 +1,12 @@
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
 
 datasource db {
-  provider = "mysql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum Role {
@@ -130,7 +132,7 @@ model Tenant {
   id                  String              @id @default(cuid())
   kodeTenant          String              @unique
   namaPondok          String
-  logoUrl             String?             @db.MediumText
+  logoUrl             String?
   warnaTema           String?
   alamat              String?             @db.Text
   karakteristik       Json?
@@ -168,8 +170,25 @@ model Tenant {
   jurnalMengajars    JurnalMengajar[]
   deletedAt          DateTime?
   UstadzMengajar     UstadzMengajar[]
+  berkas             TenantBerkas[]
 
   @@map("tenants")
+}
+
+model TenantBerkas {
+  id        String   @id @default(cuid())
+  tenantId  String
+  nama      String
+  namaFile  String
+  mime      String
+  ukuran    Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("tenant_berkas")
 }
 
 model User {
@@ -389,6 +408,7 @@ model Absensi {
 
   @@index([tenantId, santriId, tanggal])
   @@index([tenantId, tanggal])
+  @@index([tenantId, mapelId, tanggal])   // BARU (opsional)
   @@index([tenantId])
   @@map("absensis")
 }
@@ -404,6 +424,7 @@ model Nilai {
   keterangan    String?
   skill         String     @default("")
   tanggal       DateTime   @db.Date
+  urutan        Int        @default(1)   // nilai ke-n pada hari yang sama
   inputOleh     String
   createdAt     DateTime   @default(now())
 
@@ -411,9 +432,10 @@ model Nilai {
   mapel       MataPelajaran @relation(fields: [mapelId], references: [id])
   tahunAjaran TahunAjaran?  @relation(fields: [tahunAjaranId], references: [id])    // BARU
 
-  @@unique([santriId, mapelId, jenis, skill, tanggal])
+  @@unique([santriId, mapelId, jenis, skill, tanggal, tahunAjaranId, urutan], map: "nilais_unik_sesi")
   @@index([tenantId, santriId, mapelId])
   @@index([tenantId, tahunAjaranId])                                                 // BARU
+  @@index([tenantId, tanggal])                                                       // BARU: urutan daftar nilai
   @@index([tenantId])
   @@map("nilais")
 }
@@ -466,6 +488,22 @@ model Pelanggaran {
   @@map("pelanggarans")
 }
 
+/// Daftar jenis pelanggaran per pondok beserta poinnya. Bisa ditambah oleh
+/// admin/musyrif lewat aplikasi. Tabel Pelanggaran tetap menyimpan nama jenis
+/// sebagai teks, jadi riwayat lama tidak berubah kalau jenis diubah/dinonaktifkan.
+model JenisPelanggaran {
+  id        String   @id @default(cuid())
+  tenantId  String
+  nama      String
+  poin      Int
+  aktif     Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, nama])
+  @@index([tenantId])
+  @@map("jenis_pelanggarans")
+}
+
 model Perizinan {
   id             String         @id @default(cuid())
   tenantId       String
@@ -484,6 +522,7 @@ model Perizinan {
   santri Santri @relation(fields: [santriId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, santriId])
+  @@index([tenantId, tanggalKeluar])   // BARU: urutan daftar perizinan
   @@index([tenantId])
   @@map("perizinan")
 }
@@ -505,6 +544,7 @@ model KesehatanLog {
   santri Santri @relation(fields: [santriId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, santriId])
+  @@index([tenantId, tanggal])   // BARU: urutan daftar kesehatan
   @@index([tenantId])
   @@map("kesehatan_logs")
 }
@@ -622,15 +662,17 @@ model Pendaftaran {
   tenantId         String
   nama             String
   jenisKelamin     String
+  nisn             String?
   tanggalLahir     DateTime?
   asalSekolah      String?
+  namaWali         String?
   noHp             String?
   email            String?
   alamat           String?
   jalur            String?
-  fotoUrl          String?           @db.MediumText
-  kartuKeluargaUrl String?           @db.MediumText
-  aktaLahirUrl     String?           @db.MediumText
+  fotoUrl          String?
+  kartuKeluargaUrl String?
+  aktaLahirUrl     String?
   status           StatusPendaftaran @default(DIAJUKAN)
   catatan          String?
   tanggalDaftar    DateTime          @default(now())

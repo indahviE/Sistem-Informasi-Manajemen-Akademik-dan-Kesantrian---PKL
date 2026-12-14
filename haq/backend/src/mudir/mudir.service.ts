@@ -13,6 +13,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, SantriStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { periodeDariNama } from '../common/tahun-ajaran.util';
 
 export type Granularitas = 'minggu' | 'bulan';
 
@@ -88,14 +89,14 @@ export class MudirService {
     let d = dari;
     let s = sampai;
     if (!adaFormatTanggal(d) || !adaFormatTanggal(s)) {
-      const m = ta.nama.match(/(\d{4})\s*[\/\-]\s*(\d{4})/);
-      if (!m) {
+      const periode = periodeDariNama(ta.nama);
+      if (!periode) {
         throw new BadRequestException(
           `Rentang tanggal tahun ajaran "${ta.nama}" tidak bisa diturunkan dari namanya. Kirim parameter dari dan sampai (YYYY-MM-DD).`,
         );
       }
-      d = `${m[1]}-07-01`;
-      s = `${m[2]}-06-30`;
+      d = periode.dari;
+      s = periode.sampai;
     }
     if (d! > s!) throw new BadRequestException('Tanggal "dari" tidak boleh setelah "sampai"');
 

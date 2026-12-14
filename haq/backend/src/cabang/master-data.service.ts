@@ -1,7 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RequestUser } from '../common/decorators/current-user.decorator';
+import { bisaDiaktifkan } from '../common/tahun-ajaran.util';
 import {
   CreateKelasDto,
   CreateMapelDto,
@@ -99,19 +100,27 @@ export class MasterDataService {
     if (!ustadz) throw new NotFoundException('Ustadz untuk wali kelas tidak ditemukan.');
   }
 
+  /** Tahun ajaran kelas: pilihan user (harus milik tenant) atau yang aktif. */
+  private async resolveTahunAjaranId(tenantId: string, supplied?: string | null) {
+    if (supplied) {
+      const ta = await this.prisma.tahunAjaran.findFirst({
+        where: { id: supplied, tenantId },
+        select: { id: true },
+      });
+      if (!ta) throw new NotFoundException('Tahun ajaran tidak ditemukan.');
+      return ta.id;
+    }
+    const aktif = await this.prisma.tahunAjaran.findFirst({
+      where: { tenantId, aktif: true },
+      select: { id: true },
+      orderBy: { nama: 'desc' },
+    });
+    return aktif?.id ?? null;
+  }
+
   async createKelas(tenantId: string, dto: CreateKelasDto) {
     await this.cekWaliKelas(tenantId, dto.waliKelasId);
-
-    // Kalau tahun ajaran tidak dikirim, pakai tahun ajaran aktif tenant ini.
-    let tahunAjaranId = (dto as any).tahunAjaranId ?? null;
-    if (!tahunAjaranId) {
-      const aktif = await this.prisma.tahunAjaran.findFirst({
-        where: { tenantId, aktif: true },
-        select: { id: true },
-        orderBy: { nama: 'desc' },
-      });
-      tahunAjaranId = aktif?.id ?? null;
-    }
+    const tahunAjaranId = await this.resolveTahunAjaranId(tenantId, dto.tahunAjaranId);
 
     return this.prisma.kelas.create({
       data: { tenantId, ...dto, tahunAjaranId },
@@ -122,6 +131,9 @@ export class MasterDataService {
     const found = await this.prisma.kelas.findFirst({ where: { id, tenantId } });
     if (!found) throw new NotFoundException('Kelas tidak ditemukan.');
     await this.cekWaliKelas(tenantId, dto.waliKelasId);
+    if (dto.tahunAjaranId) {
+      dto.tahunAjaranId = await this.resolveTahunAjaranId(tenantId, dto.tahunAjaranId);
+    }
     return this.prisma.kelas.update({ where: { id }, data: dto });
   }
 
@@ -158,11 +170,16 @@ export class MasterDataService {
   }
 
   // ===== Tahun Ajaran =====
-  findAllTahunAjaran(tenantId: string) {
-    return this.prisma.tahunAjaran.findMany({
+  async findAllTahunAjaran(tenantId: string) {
+    const list = await this.prisma.tahunAjaran.findMany({
       where: { tenantId },
       orderBy: { nama: 'desc' },
     });
+    // `bisaDiaktifkan` dipakai UI untuk menonaktifkan tombol tahun depan.
+    return list.map((ta) => ({
+      ...ta,
+      bisaDiaktifkan: bisaDiaktifkan(ta.nama),
+    }));
   }
 
   async findTahunAjaranAktif(tenantId: string) {
@@ -175,10 +192,13 @@ export class MasterDataService {
 }
 
 async createTahunAjaran(tenantId: string, dto: CreateTahunAjaranDto) {
-  const aktif = (dto as any).aktif ?? true; // default schema = true
+  // Tahun ajaran yang belum waktunya boleh dibuat, tetapi dipaksa tidak aktif.
+  const aktif = (dto.aktif ?? true) && bisaDiaktifkan(dto.nama);
 
   if (!aktif) {
-    return this.prisma.tahunAjaran.create({ data: { tenantId, ...dto } });
+    return this.prisma.tahunAjaran.create({
+      data: { tenantId, ...dto, aktif: false },
+    });
   }
 
   // Kalau yang baru aktif, matikan yang lain supaya tetap hanya satu.
@@ -196,6 +216,13 @@ async createTahunAjaran(tenantId: string, dto: CreateTahunAjaranDto) {
       where: { id, tenantId },
     });
     if (!milikTenant) throw new NotFoundException('Tahun ajaran tidak ditemukan.');
+
+    // Tahun depan belum waktunya diaktifkan (boleh dibuat, tidak boleh aktif).
+    if (!bisaDiaktifkan(milikTenant.nama)) {
+      throw new BadRequestException(
+        `Tahun ajaran "${milikTenant.nama}" belum waktunya diaktifkan.`,
+      );
+    }
 
     await this.prisma.$transaction([
       this.prisma.tahunAjaran.updateMany({

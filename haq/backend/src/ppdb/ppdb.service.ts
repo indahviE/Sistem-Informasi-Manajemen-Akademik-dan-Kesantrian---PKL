@@ -13,6 +13,7 @@ import {
   UpdatePendaftaranDto,
 } from './dto/ppdb.dto';
 import { NotifikasiService } from '../notifikasi/notifikasi.service';
+import { tahunMasukDefaultDariNama } from '../common/tahun-ajaran.util';
 
 @Injectable()
 export class PpdbService {
@@ -33,14 +34,19 @@ export class PpdbService {
     if (tenant.status !== 'AKTIF') {
       throw new BadRequestException('Pondok ini belum membuka PPDB online.');
     }
+    if (String(tenant.statusGelombangPpdb ?? 'DIBUKA').toUpperCase() !== 'DIBUKA') {
+      throw new BadRequestException('Pendaftaran PPDB sedang ditutup.');
+    }
 
     const pendaftaran = await this.prisma.pendaftaran.create({
       data: {
         tenantId: tenant.id,
         nama: dto.nama,
         jenisKelamin: dto.jenisKelamin,
+        nisn: dto.nisn,
         tanggalLahir: dto.tanggalLahir ? new Date(dto.tanggalLahir) : null,
         asalSekolah: dto.asalSekolah,
+        namaWali: dto.namaWali,
         noHp: dto.noHp,
         email: dto.email,
         alamat: dto.alamat,
@@ -116,6 +122,24 @@ export class PpdbService {
         sisaKuota,
       },
     };
+  }
+
+  async getPengaturan(tenantId: string) {
+    const t = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { statusGelombangPpdb: true, kuotaSantriPpdb: true },
+    });
+    if (!t) throw new NotFoundException('Pondok tidak ditemukan.');
+    return { status: t.statusGelombangPpdb, kuota: t.kuotaSantriPpdb };
+  }
+
+  async setGelombang(tenantId: string, dibuka: boolean) {
+    const t = await this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { statusGelombangPpdb: (dibuka ? 'DIBUKA' : 'DITUTUP') as any },
+      select: { statusGelombangPpdb: true },
+    });
+    return { status: t.statusGelombangPpdb };
   }
 
   async findAll(tenantId: string, q: QueryPpdbDto) {
@@ -197,6 +221,16 @@ export class PpdbService {
     return { ...updated, message: 'Status pendaftaran diperbarui.' };
   }
 
+  /** Tahun masuk default: tahun sekarang bila masih dalam rentang TA aktif. */
+  private async tahunMasukDefault(tenantId: string): Promise<number> {
+    const ta = await this.prisma.tahunAjaran.findFirst({
+      where: { tenantId, aktif: true },
+      select: { nama: true },
+      orderBy: { nama: 'desc' },
+    });
+    return tahunMasukDefaultDariNama(ta?.nama ?? '');
+  }
+
   private async createSantriDariPendaftaran(p: {
     id: string;
     tenantId: string;
@@ -204,11 +238,20 @@ export class PpdbService {
     jenisKelamin: string;
     tanggalLahir?: Date | null;
   }, kelasId?: string) {
-    const tahun = new Date().getFullYear();
-    const jumlah = await this.prisma.santri.count({
-      where: { tenantId: p.tenantId, tahunMasuk: tahun },
+    const tahun = await this.tahunMasukDefault(p.tenantId);
+    const prefix = String(tahun);
+    const pola = new RegExp(`^${prefix}\\d{4}$`);
+    const rows = await this.prisma.santri.findMany({
+      where: { tenantId: p.tenantId, nis: { startsWith: prefix } },
+      select: { nis: true },
     });
-    const nis = `${tahun}${String(jumlah + 1).padStart(4, '0')}`;
+    let maks = 0;
+    for (const r of rows) {
+      if (!pola.test(r.nis)) continue;
+      const n = parseInt(r.nis.slice(prefix.length), 10);
+      if (n > maks) maks = n;
+    }
+    const nis = prefix + String(maks + 1).padStart(4, '0');
 
     const nisExists = await this.prisma.santri.findUnique({
       where: { tenantId_nis: { tenantId: p.tenantId, nis } },

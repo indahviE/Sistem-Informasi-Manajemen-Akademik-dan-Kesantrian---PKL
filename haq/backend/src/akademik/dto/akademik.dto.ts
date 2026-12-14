@@ -2,6 +2,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsIn,
@@ -87,9 +88,13 @@ export class CreateNilaiDto {
   @IsEnum(JenisNilai, { message: 'Jenis nilai tidak valid' })
   jenis: JenisNilai;
 
+  @IsOptional()
+  @IsString()
+  tahunAjaranId?: string;
+
   @IsNumber({}, { message: 'Nilai harus angka' })
-  @Min(0)
-  @Max(100)
+  @Min(0, { message: 'Nilai minimal 0' })
+  @Max(100, { message: 'Nilai maksimal 100' })
   nilai: number;
 
   @IsOptional()
@@ -104,6 +109,18 @@ export class CreateNilaiDto {
 
   @IsDateString()
   tanggal: string;
+
+  // Nilai ke-n pada hari yang sama. Kosong = nilai ke-1 (menimpa bila sudah ada).
+  @IsOptional()
+  @IsInt({ message: 'Urutan harus bilangan bulat' })
+  @Min(1, { message: 'Urutan minimal 1' })
+  @Max(20, { message: 'Urutan maksimal 20' })
+  urutan?: number;
+
+  // true = simpan sebagai nilai baru pada hari itu (urutan berikutnya), tidak menimpa.
+  @IsOptional()
+  @IsBoolean({ message: 'tambahBaru harus true atau false' })
+  tambahBaru?: boolean;
 }
 
 // BARU: satu baris nilai santri di dalam kiriman bulk
@@ -129,6 +146,10 @@ export class BulkNilaiDto {
   @IsNotEmpty()
   mapelId: string;
 
+  @IsOptional()
+  @IsString()
+  tahunAjaranId?: string;
+
   @IsEnum(JenisNilai, { message: 'Jenis nilai tidak valid' })
   jenis: JenisNilai;
 
@@ -138,10 +159,23 @@ export class BulkNilaiDto {
   @MaxLength(30, { message: 'Skill maksimal 30 karakter' })
   skill?: string;
 
-  // Dikirim aplikasi tapi diabaikan: server memakai tanggal hari ini (WIB).
+  // Kalau dikirim, dipakai untuk menimpa nilai sesi pada tanggal itu.
+  // Kalau kosong, server memakai tanggal hari ini (WIB).
   @IsOptional()
   @IsDateString({}, { message: 'Tanggal tidak valid' })
   tanggal?: string;
+
+  // Nilai ke-n pada hari yang sama. Kosong = nilai ke-1 (menimpa bila sudah ada).
+  @IsOptional()
+  @IsInt({ message: 'Urutan harus bilangan bulat' })
+  @Min(1, { message: 'Urutan minimal 1' })
+  @Max(20, { message: 'Urutan maksimal 20' })
+  urutan?: number;
+
+  // true = simpan sebagai nilai baru pada hari itu (urutan berikutnya), tidak menimpa.
+  @IsOptional()
+  @IsBoolean({ message: 'tambahBaru harus true atau false' })
+  tambahBaru?: boolean;
 
   @IsArray()
   @ArrayMinSize(1, { message: 'Daftar santri tidak boleh kosong' })
@@ -157,8 +191,8 @@ export class CreateTahfidzDto {
   santriId: string;
 
   @IsInt({ message: 'Juz harus angka' })
-  @Min(1)
-  @Max(30)
+  @Min(1, { message: 'Juz minimal 1' })
+  @Max(30, { message: 'Juz maksimal 30' })
   juz: number;
 
   // LAMA: masih diterima supaya Flutter lama tidak rusak
@@ -243,4 +277,18 @@ export class QueryAbsensiDto {
   @IsOptional()
   @IsDateString()
   endDate?: string;
+
+  // BARU: pagination (opsional)
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  perPage?: number;
 }

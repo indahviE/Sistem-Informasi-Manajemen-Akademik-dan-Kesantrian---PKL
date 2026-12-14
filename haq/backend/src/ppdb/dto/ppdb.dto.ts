@@ -26,12 +26,20 @@ export class DaftarPpdbDto {
   jenisKelamin: string;
 
   @IsOptional()
+  @IsString()
+  nisn?: string;
+
+  @IsOptional()
   @IsDateString()
   tanggalLahir?: string;
 
   @IsOptional()
   @IsString()
   asalSekolah?: string;
+
+  @IsOptional()
+  @IsString()
+  namaWali?: string;
 
   @IsOptional()
   @IsString()

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import '../models/user.dart';
 import '../services/api_client.dart';
 import '../services/app_scope.dart';
@@ -198,7 +198,7 @@ class _ShellScreenState extends State<ShellScreen> {
     }
     // Rapor & Kelulusan: Admin (semua kelas) atau Ustadz yang jadi wali kelas
     // (hanya kelasnya). Ustadz biasa tidak melihat dua menu ini.
-    if (user.isAdmin || (user.isUstadz && user.isWaliKelas)) {
+    if (user.isAdmin || user.isPimpinan || (user.isUstadz && user.isWaliKelas)) {
       m.add(_MenuItem('Rapor Digital', Icons.description, (_) => const RaporScreen()));
       m.add(_MenuItem('Kelulusan & Wisuda', Icons.military_tech, (_) => const KelulusanScreen()));
     }
@@ -231,16 +231,25 @@ class _ShellScreenState extends State<ShellScreen> {
     }
 
     if (user.isAdmin || user.isMusyrif) {
-      m.add(_MenuItem('Pelanggaran', Icons.gavel, (_) => const PelanggaranScreen()));
-      m.add(_MenuItem('Perizinan', Icons.exit_to_app, (_) => const PerizinanScreen()));
-      m.add(_MenuItem('Kesehatan', Icons.medical_services, (_) => const KesehatanScreen()));
+      m.add(_MenuItem('Pelanggaran', Icons.gavel,
+          (_) => PelanggaranScreen(onBack: () => _goToMenu('Dashboard'))));
+      m.add(_MenuItem('Perizinan', Icons.exit_to_app,
+          (_) => PerizinanScreen(onBack: () => _goToMenu('Dashboard'))));
+      m.add(_MenuItem('Kesehatan', Icons.medical_services, (_) => KesehatanScreen(onBack: () => _goToMenu('Dashboard'))));
       m.add(_MenuItem('Rekam Medis', Icons.health_and_safety, (_) => const RekamMedisScreen()));
-      m.add(_MenuItem('Kunjungan Wali', Icons.people, (_) => const KunjunganScreen()));
+      m.add(_MenuItem('Kunjungan Wali', Icons.people, (_) => KunjunganScreen(onBack: () => _goToMenu('Dashboard'))));
     }
 
     if (user.isPimpinan) {
-      m.add(_MenuItem('Pelanggaran', Icons.gavel, (_) => const PelanggaranScreen(subtitle: 'Pimpinan • Riwayat Pelanggaran')));
-      m.add(_MenuItem('Perizinan', Icons.exit_to_app, (_) => const PerizinanScreen()));
+      m.add(_MenuItem(
+          'Pelanggaran',
+          Icons.gavel,
+          (_) => PelanggaranScreen(
+                subtitle: 'Pimpinan • Riwayat Pelanggaran',
+                onBack: () => _goToMenu('Dashboard'),
+              )));
+      m.add(_MenuItem('Perizinan', Icons.exit_to_app,
+          (_) => PerizinanScreen(onBack: () => _goToMenu('Dashboard'))));
       m.add(_MenuItem('Kesehatan', Icons.medical_services, (_) => const KesehatanScreen()));
       m.add(_MenuItem('Rekam Medis', Icons.health_and_safety, (_) => const RekamMedisScreen()));
       m.add(_MenuItem('Kunjungan Wali', Icons.people, (_) => const KunjunganScreen()));
